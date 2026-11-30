@@ -236,6 +236,7 @@ mod tests {
     fn quitting_commits_the_visible_text_draft_before_checking_dirty_state() {
         let mut app = CadApp::new(Session::new(), Services::default());
         let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
         let h = app.run("text", json!({ "at": [0, 0], "text": "SAVED", "height": 2.5 })).unwrap()["handle"].clone();
         let doc = app.session.state().unwrap().doc.clone();
         app.session.state_mut().unwrap().saved = doc;

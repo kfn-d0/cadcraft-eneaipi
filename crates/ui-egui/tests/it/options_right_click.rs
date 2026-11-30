@@ -249,6 +249,7 @@ fn a_quick_right_click_on_a_selection_opens_the_menu_by_default() {
     a.run("selectall", json!({})).unwrap();
     assert!(!a.session.prompting() && !a.session.selection().is_empty());
     let ctx = egui::Context::default();
+    cadcraft_ui_egui::framework::install_headless(&ctx);
     frame(&mut a, &ctx, Vec::new(), 0.0);
     let text = right_click(&mut a, &ctx, 0.1, 0.05);
     assert!(!a.session.prompting(), "CIRCLE is not repeated: {}", a.session.prompt_text());

@@ -1478,6 +1478,7 @@ mod plot_dialog_tests {
     #[test]
     fn window_pick_switches_to_plot_dialog_target_space() {
         let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
         let mut app = CadApp::new(Session::new(), crate::Services::default());
         assert_eq!(app.session.layout_space(), cadcraft_doc::Space::Model);
         assert!(start_plot_window_pick(&mut app, &ctx, "Layout1"));

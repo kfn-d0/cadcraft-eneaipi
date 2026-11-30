@@ -944,6 +944,7 @@ mod tests {
     fn quitting_preserves_unconfirmed_multiline_text() {
         let mut app = CadApp::new(Session::new(), Services::default());
         let ctx = egui::Context::default();
+        crate::framework::install_headless(&ctx);
         let h = app.run("mtext", serde_json::json!({ "at": [0, 5], "text": "SAVED", "height": 1 })).unwrap()["handle"].clone();
         let doc = app.session.state().unwrap().doc.clone();
         app.session.state_mut().unwrap().saved = doc;

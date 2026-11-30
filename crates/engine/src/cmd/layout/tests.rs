@@ -183,7 +183,9 @@ fn new_layout_ends_if_another_tab_is_shown_while_picking() {
     assert_eq!(s.space(), Space::Model);
     // A tab shown meanwhile: the next point must not be taken for a model corner.
     s.execute("layout.set", &json!({"name": "Layout1"})).unwrap();
-    s.cmdline("10,10").unwrap();
+    // In the fork, showing another tab already ends the command (it finishes in the space it
+    // started in), so the point that follows is no longer an answer to it.
+    let _ = s.cmdline("10,10");
     assert!(s.running.is_none(), "the command ended");
     assert_eq!(s.layout_space(), Space::Paper("Layout1".into()), "the tab that was shown stays");
     assert_eq!(s.doc().unwrap().layouts.len(), before, "no layout was added");

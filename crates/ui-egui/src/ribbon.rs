@@ -1367,10 +1367,10 @@ mod tests {
         assert!(!app.ui.show_ribbon && !app.ui.pc_layout_applied);
         app.run("ui.layout.pc", json!({})).unwrap();
         assert!(app.ui.show_ribbon && !app.ui.show_toolbar && app.ui.pc_layout_applied);
-        assert!(!app.ui.docking.layout.contains(&crate::docking::Panel::ToolSets));
+        assert!(!app.ui.docking.layout().contains(&crate::docking::Panel::ToolSets));
         app.run("ui.layout.mac", json!({})).unwrap();
         assert!(!app.ui.show_ribbon && app.ui.show_toolbar);
-        assert!(app.ui.docking.layout.contains(&crate::docking::Panel::ToolSets));
+        assert!(app.ui.docking.layout().contains(&crate::docking::Panel::ToolSets));
         app.run("ui.layout.pc", json!({})).unwrap();
         assert!(app.ui.show_ribbon && !app.ui.show_toolbar);
         // Hiding and showing the Ribbon only flips the flag; it does not re-apply the layout.

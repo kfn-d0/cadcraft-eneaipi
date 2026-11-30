@@ -11,7 +11,7 @@ fn harness() -> Harness<'static, CadApp> {
     let mut app = CadApp::new(Session::new(), Services::default());
     app.ui.in_window_menu = false;
     app.ui.show_toolbar = true;
-    Harness::builder().with_size(vec2(1600.0, 900.0)).build_ui_state(
+    Harness::builder().with_context_setup(cadcraft_ui_egui::framework::install_headless).with_size(vec2(1600.0, 900.0)).build_ui_state(
         |ui, app: &mut CadApp| {
             app.logic(&ui.ctx().clone());
             app.ui(ui);

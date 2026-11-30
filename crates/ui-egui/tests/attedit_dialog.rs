@@ -56,7 +56,11 @@ fn painted(app: &mut CadApp, ctx: &egui::Context) -> String {
 
 /// The application in an egui harness at a size that shows the Properties palette.
 fn palette(app: CadApp) -> egui_kittest::Harness<'static, CadApp> {
-    egui_kittest::Harness::builder().with_size(egui::vec2(1600.0, 1000.0)).build_ui_state(
+    // The whole app draws its dock, whose commands v0.21.0's framework holds: install it first.
+    egui_kittest::Harness::builder()
+        .with_context_setup(cadcraft_ui_egui::framework::install_headless)
+        .with_size(egui::vec2(1600.0, 1000.0))
+        .build_ui_state(
         |ui, app: &mut CadApp| {
             app.logic(ui.ctx());
             app.ui(ui);

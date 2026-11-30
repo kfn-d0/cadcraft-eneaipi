@@ -33,6 +33,13 @@ fn value(app: &CadApp, h: Handle, tag: &str) -> String {
 }
 
 /// The text painted in one frame.
+/// A context with v0.21.0's framework installed, as the app's own drawing needs (its dock).
+fn framework_context() -> egui::Context {
+    let ctx = egui::Context::default();
+    cadcraft_ui_egui::framework::install_headless(&ctx);
+    ctx
+}
+
 fn painted(app: &mut CadApp, ctx: &egui::Context) -> String {
     fn collect(shape: &egui::Shape, text: &mut String) {
         match shape {
@@ -119,7 +126,7 @@ fn edit_attributes_on_a_selected_reference_opens_the_dialog() {
     assert_eq!(rows, [("NO", "Number", "7"), ("NOTE", "NOTE", "n")]);
     assert!(app.session.running.is_none(), "the dialog, not the command-line prompts");
 
-    let ctx = egui::Context::default();
+    let ctx = framework_context();
     app.logic(&ctx);
     painted(&mut app, &ctx);
     let text = painted(&mut app, &ctx);
@@ -145,7 +152,7 @@ fn open_makes_the_chosen_attribute_current() {
     assert!(attedit::open(&mut app, h, Some(1)));
     assert_eq!(app.ui.dialog.as_deref(), Some("attedit"));
     assert_eq!((app.attedit.current, app.attedit.focus), (Some(1), true));
-    let ctx = egui::Context::default();
+    let ctx = framework_context();
     app.logic(&ctx);
     painted(&mut app, &ctx);
     assert!(!app.attedit.focus, "the focus was given in the first frame");
@@ -221,7 +228,7 @@ fn the_active_viewport_decides_which_selected_reference_attedit_opens() {
 #[test]
 fn the_properties_palette_lists_the_attributes() {
     let (mut app, _) = app_with_reference();
-    let ctx = egui::Context::default();
+    let ctx = framework_context();
     app.logic(&ctx);
     painted(&mut app, &ctx);
     let text = painted(&mut app, &ctx);
@@ -259,7 +266,7 @@ fn the_dialog_closes_in_another_drawing() {
     assert_eq!(add_reference(&mut app), h, "the same handle in the other drawing");
     assert!(!attedit::apply(&mut app));
     assert_eq!(value(&app, h, "NOTE"), "n", "the other drawing's reference is untouched");
-    let ctx = egui::Context::default();
+    let ctx = framework_context();
     app.logic(&ctx);
     painted(&mut app, &ctx);
     assert!(app.ui.dialog.is_none(), "closed");

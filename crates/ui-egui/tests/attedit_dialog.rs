@@ -61,12 +61,12 @@ fn palette(app: CadApp) -> egui_kittest::Harness<'static, CadApp> {
         .with_context_setup(cadcraft_ui_egui::framework::install_headless)
         .with_size(egui::vec2(1600.0, 1000.0))
         .build_ui_state(
-        |ui, app: &mut CadApp| {
-            app.logic(ui.ctx());
-            app.ui(ui);
-        },
-        app,
-    )
+            |ui, app: &mut CadApp| {
+                app.logic(ui.ctx());
+                app.ui(ui);
+            },
+            app,
+        )
 }
 
 /// Focus the attribute field showing `shown` and key `text` into it, leaving it uncommitted.

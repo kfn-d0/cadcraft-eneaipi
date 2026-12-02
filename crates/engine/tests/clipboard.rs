@@ -389,7 +389,7 @@ fn paste_into_another_drawing_asks_for_the_point_and_keeps_the_view() {
     let at = Vec2::new(5000.0, 5000.0);
     s.input(cadcraft_engine::Input::Point(at)).unwrap();
     assert_eq!(s.state().unwrap().zoom_frame().center, before.center, "the view stays put");
-    let pasted = model(&s).into_iter().filter(|e| matches!(e.kind, EntityKind::Line(_))).last().unwrap();
+    let pasted = model(&s).into_iter().rfind(|e| matches!(e.kind, EntityKind::Line(_))).unwrap();
     let EntityKind::Line(l) = pasted.kind else { unreachable!() };
     let mid = (l.a.xy() + l.b.xy()) * 0.5;
     assert!(before.center.dist(mid) < 1000.0, "pasted near the given point, in view: line at {mid:?}");

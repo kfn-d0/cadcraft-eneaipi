@@ -191,8 +191,46 @@ fn suggestions(prefix: &str, is_own_command: &dyn Fn(&str) -> bool) -> Vec<Sugge
         }
     }
 
+    // 4. Commands whose name in the interface language starts with what was typed ("aparar" for
+    //    TRIM in Portuguese), accents and case ignored. Enter and Tab run or complete the command,
+    //    as for the other suggestions. English names are left out: the command names cover them.
+    let typed_name = fold(prefix);
+    let mut name_matches: Vec<(&'static str, &'static cadcraft_engine::CommandSpec)> = cadcraft_engine::command_specs()
+        .iter()
+        .filter(|c| !c.id.contains('.') && !c.label.is_empty() && !seen_ids.contains(c.id))
+        .filter_map(|c| {
+            let name = crate::i18n::t(c.label);
+            (name != c.label && fold(name).starts_with(&typed_name)).then_some((name, c))
+        })
+        .collect();
+    name_matches.sort_by_key(|(name, c)| (name.chars().count(), *name, c.id));
+    for (name, c) in name_matches {
+        if seen_ids.insert(c.id) {
+            let name = name.trim_end_matches("...").trim_end_matches('…');
+            out.push(Suggestion { id: c.id.to_ascii_uppercase(), display: format!("{name} ({})", c.id.to_ascii_uppercase()), label: c.label });
+        }
+    }
+
     out.truncate(8);
     out
+}
+
+/// `s` in lower case without the accents of Latin letters, so "Concordância" and "concordancia"
+/// match.
+fn fold(s: &str) -> String {
+    s.chars()
+        .flat_map(char::to_lowercase)
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' | 'å' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            c => c,
+        })
+        .collect()
 }
 
 impl CmdLine {
@@ -1065,6 +1103,20 @@ mod autocomplete_tests {
         let co = suggestions("co", &|_| false);
         assert_eq!(co[0].id, "COPY");
         assert_eq!(co[0].display, "CO (COPY)");
+    }
+
+    /// In Portuguese, "aparar" (TRIM's name there) and "concordancia" without the accent offer the
+    /// command; Enter runs the first suggestion.
+    #[test]
+    fn the_translated_name_offers_its_command() {
+        crate::i18n::with_language("pt-BR", || {
+            let aparar = suggestions("aparar", &|_| false);
+            assert_eq!(aparar.first().map(|s| s.id.as_str()), Some("TRIM"), "{aparar:?}");
+            assert!(suggestions("concordancia", &|_| false).iter().any(|s| s.id == "FILLET"));
+            // Command names still come first.
+            assert_eq!(suggestions("l", &|_| false).first().map(|s| s.id.as_str()), Some("LINE"));
+        });
+        assert!(suggestions("aparar", &|_| false).is_empty(), "in English no command is called so");
     }
 
     #[test]

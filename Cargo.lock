@@ -817,15 +817,18 @@ dependencies = [
  "cadcraft-geom",
  "cadcraft-io",
  "cadcraft-render",
+ "chrono",
  "craft-csv",
  "craft-docpath",
  "craft-dxf",
  "craft-mime",
+ "flate2",
  "libc",
  "log",
  "rstar",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
 ]
 

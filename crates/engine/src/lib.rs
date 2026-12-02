@@ -24,6 +24,8 @@ mod finite;
 pub mod grip_dims;
 pub mod grips;
 mod guard;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod history;
 pub mod keyboard;
 pub mod lisp;
 pub mod mtext_edit;

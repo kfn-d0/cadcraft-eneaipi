@@ -1651,3 +1651,35 @@ menu	View	Exibir
 	Xref Clip Frame	Moldura de recorte da referência externa
 	Z	Z
 	Reset Command Line Size	Restaurar tamanho da linha de comando
+# Local history (History menu)
+	Create Checkpoint...	Criar checkpoint...
+	Create Checkpoint	Criar checkpoint
+	No snapshots yet	Nenhuma revisão ainda
+	Save the drawing to keep its history	Salve o desenho para manter o histórico
+	Checkpoint	Checkpoint
+	Checkpoint created	Checkpoint criado
+	Checkpoint created from the saved file; changes not saved yet are not in it	Checkpoint criado a partir do arquivo salvo; alterações ainda não salvas não estão nele
+	Keeps the saved drawing file in its history, never removed automatically.	Guarda o arquivo salvo no histórico; nunca é removido automaticamente.
+	Note	Nota
+	e.g. before changing the layout	ex.: antes de alterar o layout
+	Create	Criar
+	Restore Snapshot	Restaurar revisão
+	Open in New Window	Abrir em nova janela
+	A read-only copy opens in another CADCraft window.	Uma cópia somente leitura abre em outra janela do CADCraft.
+	Replace Current File	Substituir arquivo atual
+	The current state is kept as a checkpoint first, then the drawing is reloaded.	O estado atual é guardado antes como checkpoint e o desenho é recarregado.
+	Save Copy As...	Salvar cópia como...
+	Snapshot opened read-only in a new window	Revisão aberta somente leitura em nova janela
+	Snapshot restored; the previous state was kept as a checkpoint	Revisão restaurada; o estado anterior foi guardado como checkpoint
+	Snapshot copy saved	Cópia da revisão salva
+	Could not open a new window	Não foi possível abrir uma nova janela
+	There is no save dialog here; pass `to`	Não há diálogo de salvar aqui; informe `to`
+	Open Snapshot in New Window	Abrir revisão em nova janela
+	Replace File with Snapshot	Substituir arquivo pela revisão
+	Save Snapshot Copy As...	Salvar cópia da revisão como...
+	File as opened	Arquivo como foi aberto
+	Saved	Salvo
+	Local History	Histórico local
+	Capture Snapshot	Capturar revisão
+	Save Snapshot Copy	Salvar cópia da revisão
+	Snapshot Preview Copy	Cópia de visualização da revisão

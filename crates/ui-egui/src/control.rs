@@ -388,7 +388,7 @@ fn handle_request(app: &mut CadApp, ctx: &egui::Context, req: &ControlRequest) -
             ok(Value::Null)
         }
         "ui.menu.list" => ok(Value::Array(
-            crate::menus::tree(app).iter().map(|(m, es)| json!({"label": m, "children": es.iter().map(menu_json).collect::<Vec<_>>()})).collect(),
+            crate::menus::bar_tree(app).iter().map(|(m, es)| json!({"label": m, "children": es.iter().map(menu_json).collect::<Vec<_>>()})).collect(),
         )),
         "ui.pointer" => {
             let (Some(x), Some(y)) = (f("x"), f("y")) else { return err("missing x/y") };

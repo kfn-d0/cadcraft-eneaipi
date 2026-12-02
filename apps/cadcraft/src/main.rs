@@ -524,6 +524,8 @@ fn main() -> eframe::Result {
     };
     install_io();
     cadcraft_engine::settings_dir::set(vars.config_dir.clone());
+    // Local history: QSAVE keeps a snapshot of the drawing file in the settings folder.
+    cadcraft_engine::history::set_auto(vars.config_dir.is_some());
     // Nightly session health: the owner's lease and unclean-exit record live in the profile, and the
     // record is finished on the way out (on macOS in `on_exit`, see `nightly_session`).
     let (nightly_watch, previous_unclean) =

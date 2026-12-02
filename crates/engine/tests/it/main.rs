@@ -102,6 +102,7 @@ mod leader_command;
 mod lisp_corpus;
 mod lisp_findfile;
 mod lisp_undo_in_routine;
+mod local_history;
 mod malformed_handles;
 mod matchprop;
 mod measure_distance_snapping;

@@ -246,7 +246,7 @@ fn checkpoint_window(app: &mut CadApp, ctx: &egui::Context) {
     let Some(mut note) = app.history.note.take() else { return };
     let t = crate::theme::Tokens::get();
     let (mut ok, mut cancel) = (false, false);
-    crate::modal::instant(ctx, egui::Id::new("cc_history_checkpoint")).show(ctx, |ui| {
+    crate::modal::instant(ctx, egui::Id::unique("cc_history_checkpoint")).show(ctx, |ui| {
         ui.set_width(380.0);
         ui.label(egui::RichText::new(crate::i18n::t("Create Checkpoint")).strong());
         ui.add_space(4.0);
@@ -296,7 +296,7 @@ fn chosen_window(app: &mut CadApp, ctx: &egui::Context) {
     let t = crate::theme::Tokens::get();
     let mut action = None;
     let mut close = false;
-    crate::modal::instant(ctx, egui::Id::new("cc_history_snapshot")).show(ctx, |ui| {
+    crate::modal::instant(ctx, egui::Id::unique("cc_history_snapshot")).show(ctx, |ui| {
         ui.set_width(420.0);
         ui.label(egui::RichText::new(crate::i18n::t("Restore Snapshot")).strong());
         ui.add_space(4.0);

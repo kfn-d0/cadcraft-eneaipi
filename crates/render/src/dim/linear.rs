@@ -239,6 +239,22 @@ fn draw_linear_lines(config: &DimConfig<'_>, g: &mut DimGeometry, state: &Linear
             seg(geometry, from, from + u * (to - from).dot(u));
         }
     };
+    // DIMTMOVE 0 with the text placed by the user past an extension line: the dimension line
+    // goes on to the text on that side, so the number never floats away from its dimension.
+    let to_placed_text = |geometry: &mut DimGeometry| {
+        if !(d.user_text_pos && st.text_move == 0 && state.has_text) {
+            return;
+        }
+        let along = (state.text_mid - state.offset - state.f1).dot(u);
+        let reach = state.half_extent + config.gap;
+        let end = (state.f2 - state.f1).dot(u);
+        if along - reach > end + 1e-9 {
+            geometry.dim(vec![state.f2, state.f1 + u * (along - reach)]);
+        } else if along + reach < -1e-9 {
+            geometry.dim(vec![state.f1, state.f1 + u * (along + reach)]);
+        }
+    };
+    to_placed_text(g);
     if state.arrows_inside {
         let first_inset = if st.suppress_dim1 { 0.0 } else { config.end(g, config.first_arrow, state.f1, -u) };
         let second_inset = if st.suppress_dim2 { 0.0 } else { config.end(g, config.second_arrow, state.f2, u) };

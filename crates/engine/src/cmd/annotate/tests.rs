@@ -387,6 +387,38 @@ fn text_style_rename_follows_block_definition_text() {
     assert!(d.text_style("DST").is_some_and(|st| st.backwards));
 }
 
+/// A drawing just opened has no dimension made in this session: DIMCONTINUE asks for one of the
+/// drawing's, and Select (or Enter) picks another to go on from.
+#[test]
+fn dimcontinue_goes_on_from_a_picked_dimension() {
+    let mut s = Session::new();
+    let a = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [0, 5] })).unwrap());
+    let b = h(&s.execute("dimlinear", &json!({ "p1": [0, 20], "p2": [10, 20], "at": [0, 25] })).unwrap());
+    s.last_dim = None;
+    s.start("dimcontinue").unwrap();
+    assert!(s.prompt_text().contains("Select continued dimension"), "{}", s.prompt_text());
+    s.input(Input::Pick(vec![a])).unwrap();
+    assert!(s.prompt_text().contains("second extension line origin"), "{}", s.prompt_text());
+    s.input(Input::Point(Vec2::new(25.0, 0.0))).unwrap();
+    let first = s.last_dim.unwrap();
+    assert!((dim(&s, first).p13.x - 10.0).abs() < 1e-9, "goes on from the picked dimension's second origin");
+    // Select another dimension, then go on from it.
+    s.input(Input::Keyword("Select".into())).unwrap();
+    s.input(Input::Pick(vec![b])).unwrap();
+    s.input(Input::Point(Vec2::new(30.0, 20.0))).unwrap();
+    let second = s.last_dim.unwrap();
+    assert!((dim(&s, second).p13.y - 20.0).abs() < 1e-9, "{:?}", dim(&s, second).p13);
+    // Enter offers Select; Enter again ends.
+    s.input(Input::Enter).unwrap();
+    assert!(s.prompt_text().contains("Select continued dimension"), "{}", s.prompt_text());
+    s.input(Input::Enter).unwrap();
+    assert!(s.running.is_none());
+    // The JSON form takes an existing dimension too.
+    s.last_dim = None;
+    let r = s.execute("dimbaseline", &json!({ "points": [[40, 0]], "dimension": a.hex() })).unwrap();
+    assert_eq!(r["handles"].as_array().map(Vec::len), Some(1));
+}
+
 #[test]
 fn dimspace_prompts_for_its_inputs() {
     let mut s = Session::new();

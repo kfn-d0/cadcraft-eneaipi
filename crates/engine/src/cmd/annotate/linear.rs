@@ -1,7 +1,7 @@
 use super::common::{DimText, add_dim, assoc_enabled, circle_of, dim, linear_kind, pick_at};
 use super::{
-    Accept, DimKind, Dimension, EngineError, EntityKind, Handle, Input, Interactive, Prim, Prompt, Result, Segment, Session, Step, Value, Vec2, bad,
-    json, point_req, points_param, str_param, v3,
+    Accept, DimKind, Dimension, EngineError, EntityKind, Handle, Input, Interactive, Prim, Prompt, Result, Segment, SelOutcome, SelectPhase, Session,
+    Step, Value, Vec2, bad, json, point_req, points_param, str_param, v3,
 };
 
 pub(super) fn run_linear(s: &mut Session, p: &Value) -> Result<Value> {
@@ -33,7 +33,11 @@ pub(super) fn run_ordinate(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// The last linear/aligned dimension (for CONTINUE/BASELINE).
 fn last_linear(s: &Session) -> Option<Dimension> {
-    let h = s.last_dim?;
+    linear_dim(s, s.last_dim?)
+}
+
+/// `h` when it is a linear or aligned dimension: one CONTINUE and BASELINE can go on from.
+fn linear_dim(s: &Session, h: Handle) -> Option<Dimension> {
     match &s.doc().ok()?.entity(h)?.kind {
         EntityKind::Dimension(d) if matches!(d.kind, DimKind::Linear { .. } | DimKind::Aligned) => Some(d.clone()),
         _ => None,
@@ -88,6 +92,12 @@ fn chain_run(s: &mut Session, p: &Value, baseline: bool) -> Result<Value> {
         return Err(bad(id, format!("at most {MAX_CHAIN} `points` per call")));
     }
     let pts = points_param(p, "points").ok_or_else(|| bad(id, "`points` must be a list of points"))?;
+    // `dimension`: an existing linear or aligned dimension to go on from (one opened from a file).
+    if let Some(v) = p.get("dimension") {
+        let h = v.as_str().and_then(Handle::parse_hex).ok_or_else(|| bad(id, "`dimension` must be a handle"))?;
+        linear_dim(s, h).ok_or_else(|| bad(id, "`dimension` must be a linear or aligned dimension"))?;
+        s.last_dim = Some(h);
+    }
     // One snap index for the whole chain: looking up each new point's object by scanning the
     // drawing made long chains quadratic (the added dimensions are no snap targets).
     let snaps = if assoc_enabled(s) { Some(crate::assoc::SnapIndex::new(s.doc()?, &s.space())) } else { None };
@@ -332,11 +342,13 @@ impl Interactive for OrdinateM {
 pub(super) struct ChainM {
     baseline: bool,
     created: Vec<Handle>,
+    /// Choosing the dimension to go on from (Select, or no dimension made in this session yet).
+    selecting: Option<SelectPhase>,
 }
 
 impl ChainM {
     pub(super) fn new(_s: &Session, baseline: bool) -> Self {
-        ChainM { baseline, created: Vec::new() }
+        ChainM { baseline, created: Vec::new(), selecting: None }
     }
 }
 
@@ -345,19 +357,42 @@ impl Interactive for ChainM {
         if self.baseline { "DIMBASELINE" } else { "DIMCONTINUE" }
     }
     fn begin(&mut self, s: &mut Session) -> Result<Step> {
+        // No dimension made in this session (a drawing just opened): pick one of the drawing's.
         if last_linear(s).is_none() {
-            s.echo("No linear dimension to continue. Create one with DIMLINEAR first.");
-            return Ok(Step::Done);
+            self.selecting = Some(SelectPhase::single());
         }
         Ok(Step::Continue)
     }
     fn prompt(&self, s: &Session) -> Prompt {
+        if self.selecting.is_some() {
+            return Prompt::new(if self.baseline { "Select base dimension" } else { "Select continued dimension" }, Accept::SELECT);
+        }
         Prompt::new("Specify a second extension line origin", Accept::POINT)
             .kw(&["Select", "Undo"])
             .default("Select")
             .base_opt(last_linear(s).map(|d| if self.baseline { d.p13.xy() } else { d.p14.xy() }))
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
+        if let Some(sel) = self.selecting.as_mut() {
+            return match sel.feed(s, &i)? {
+                SelOutcome::More => Ok(Step::Continue),
+                // Nothing picked: done, as Enter at AutoCAD's selection prompt.
+                SelOutcome::Empty => Ok(Step::Done),
+                SelOutcome::Done(hs) => {
+                    match hs.into_iter().find(|h| linear_dim(s, *h).is_some()) {
+                        Some(h) => {
+                            s.last_dim = Some(h);
+                            self.selecting = None;
+                        }
+                        None => {
+                            s.echo("Select a linear or aligned dimension.");
+                            self.selecting = Some(SelectPhase::single());
+                        }
+                    }
+                    Ok(Step::Continue)
+                }
+            };
+        }
         match i {
             Input::Point(p) => {
                 let prev = last_linear(s).ok_or_else(|| EngineError::Other("no linear dimension".into()))?;
@@ -372,11 +407,23 @@ impl Interactive for ChainM {
                 }
                 Ok(Step::Continue)
             }
-            Input::Enter => Ok(Step::Done),
+            // Select (also the default, Enter): choose another dimension to go on from; Enter
+            // there again ends the command.
+            Input::Keyword(k) if k == "Select" => {
+                self.selecting = Some(SelectPhase::single());
+                Ok(Step::Continue)
+            }
+            Input::Enter => {
+                self.selecting = Some(SelectPhase::single());
+                Ok(Step::Continue)
+            }
             _ => Ok(Step::Continue),
         }
     }
     fn preview(&self, s: &Session, c: Vec2) -> Vec<EntityKind> {
+        if self.selecting.is_some() {
+            return Vec::new();
+        }
         last_linear(s).map(|d| vec![chained(s, &d, c, self.baseline)]).unwrap_or_default()
     }
 }

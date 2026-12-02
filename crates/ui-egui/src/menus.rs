@@ -136,6 +136,7 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.toggle.history", "Command History", &["Window", "Command History"], Some("F2")),
     ("ui.cmdline.lines", "Command Line History Lines", &[], None),
     ("ui.cmdline.clear", "Clear Command History", &[], None),
+    ("ui.cmdline.reset", "Reset Command Line Size", &[], None),
     ("ui.dialog.language", "Interface Language", &["Edit", "Interface Language"], None),
     ("ui.dialog.find", "Find and Replace", &[], Some("Cmd+F")),
     ("ui.shortcuts", "Keyboard Shortcuts...", &["Tools", "Customize", "Keyboard Shortcuts..."], None),
@@ -562,6 +563,12 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
         "ui.cmdline.clear" => {
             app.session.log.clear();
             Ok(Value::Null)
+        }
+        // The command line as a new install shows it: the default history lines, window closed.
+        "ui.cmdline.reset" => {
+            app.ui.history_lines = crate::cmdline::DEFAULT_LINES;
+            app.cmd.expanded = false;
+            Ok(json!({ "lines": app.ui.history_lines }))
         }
         "ui.dialog.language"
         | "ui.dialog.layers"

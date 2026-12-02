@@ -665,15 +665,9 @@ impl Interactive for PasteM {
             }
             return Ok(Step::Done);
         }
-        // Objects copied in another drawing (or another window) land where they were, as
-        // PASTEORIG puts them, and the view goes to them; within one drawing the insertion point
-        // is asked for, as AutoCAD does. Scripts and routines keep giving the point.
-        if self.mode == PasteMode::Clip && self.person && !clipboard::from_active(s) {
-            let hs = paste(s, Vec2::ZERO)?;
-            s.echo("Pasted at the original coordinates of the drawing it was copied from.");
-            show_pasted(s, &hs);
-            return Ok(Step::Done);
-        }
+        // The insertion point is always asked for, wherever the objects were copied: they follow
+        // the cursor by their base point (COPYBASE's, else the one COPYCLIP chose) and the view
+        // stays where it is. PASTEORIG keeps the original coordinates.
         Ok(Step::Continue)
     }
     fn prompt(&self, _s: &Session) -> Prompt {

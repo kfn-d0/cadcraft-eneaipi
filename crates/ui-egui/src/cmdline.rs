@@ -50,6 +50,10 @@ pub struct CmdLine {
 
 /// The most history lines the command line shows above its bar.
 pub const MAX_LINES: usize = 12;
+/// The most lines the expanded history window shows before it scrolls.
+const WINDOW_LINES: usize = 12;
+/// The inline history lines a new install shows (also what Reset Command Line Size restores).
+pub const DEFAULT_LINES: usize = 3;
 const LINE_H: f32 = 16.0;
 /// The resize grip on the command line's top edge: points above and below the edge.
 const GRIP_ABOVE: f32 = 7.0;
@@ -730,8 +734,9 @@ fn zones(app: &CadApp, canvas: Rect, bar: Rect) -> Zones {
     let lines =
         (n > 0).then(|| Rect::from_min_size(pos2(bar.left(), bar.top() - LINE_H * n as f32 - 4.0), vec2(bar.width(), LINE_H * n as f32 + 2.0)));
     let window = app.cmd.expanded.then(|| {
-        // As tall as the log (at least three lines), at most half the drawing area.
-        let full = LINE_H * app.session.log.len().max(3) as f32 + 4.0;
+        // As tall as the log (at least three lines), at most WINDOW_LINES lines and half the
+        // drawing area: it scrolls instead of growing over the drawing with every command.
+        let full = LINE_H * app.session.log.len().clamp(3, WINDOW_LINES) as f32 + 4.0;
         let h = full.min((canvas.height() * 0.5).max(3.0 * LINE_H));
         Rect::from_min_size(pos2(bar.left(), bar.top() - h - 4.0), vec2(bar.width(), h + 2.0))
     });

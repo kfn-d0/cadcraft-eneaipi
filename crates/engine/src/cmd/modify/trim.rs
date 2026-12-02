@@ -17,6 +17,10 @@ pub(crate) struct Edges<'a> {
     pub implied: bool,
 }
 
+/// The most objects inside block references gathered as edges, nested ones included: a drawing
+/// full of large blocks stays quick to trim in.
+const MAX_BLOCK_EDGE_OBJECTS: usize = 200_000;
+
 /// All primitives of the cutting edges (excluding `exclude`).
 pub(crate) fn edge_segments(s: &Session, edges: Edges, exclude: Handle) -> Result<Vec<Segment>> {
     edge_segments_over(s, edges, exclude, &Overlay::new())
@@ -49,6 +53,8 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
     // its first piece under the object's handle and the others under new ones, so only the first
     // stays one of the picked edges, as in a run of trims on the drawing itself.
     let is_edge = |h: &Handle| edges.only.is_none_or(|es| es.contains(h));
+    let frozen = s.state().map(|st| st.viewport_frozen().to_vec()).unwrap_or_default();
+    let mut budget = MAX_BLOCK_EDGE_OBJECTS;
     for e in store.iter() {
         if !d.is_visible(e) {
             continue;
@@ -61,7 +67,19 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
                     }
                 }
             }
-            None if e.handle != exclude && is_edge(&e.handle) => add(&e.kind),
+            None if e.handle != exclude && is_edge(&e.handle) => {
+                add(&e.kind);
+                // A block reference (an external reference too) cuts with the objects drawn
+                // inside it, placed by its transform: without them a Quick-mode trim found no
+                // edge on a line crossing a block and erased the whole line.
+                if let EntityKind::Insert(ins) = &e.kind {
+                    crate::snap::block_leaves(d, ins, &cadcraft_geom::Mat3::IDENTITY, 0, &mut budget, &frozen, &mut |k, m| {
+                        let mut k = k.clone();
+                        k.transform(m);
+                        add(&k);
+                    });
+                }
+            }
             None => {}
         }
     }

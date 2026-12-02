@@ -193,6 +193,7 @@ mod text_commands;
 mod text_left_justify;
 mod tolerance;
 mod transparent;
+mod trim_block_edges;
 mod trim_closed_polyline;
 mod trim_cut_at_the_pick;
 mod trim_cut_where_an_arc_span_starts;

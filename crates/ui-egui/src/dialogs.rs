@@ -372,7 +372,9 @@ fn about(ctx: &egui::Context, open: &mut bool) {
         });
 }
 
-/// Command Reference window; filters commands by id or label (English or translated) and starts the clicked command after closing the dialog.
+/// Command Reference window: each command by its name in the interface language, the command to
+/// type and its aliases; filters by id or label (English or translated) and starts the clicked
+/// command after closing the dialog. Automation-only commands are left out.
 fn commands(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let mut start = None;
     egui::Window::new(crate::tl!("Command Reference")).id(egui::Id::unique("Command Reference")).open(open).default_size(vec2(640.0, 480.0)).show(
@@ -389,6 +391,11 @@ fn commands(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
             egui::ScrollArea::vertical().show(ui, |ui| {
                 egui::Grid::new("cmdref").striped(true).num_columns(3).show(ui, |ui| {
                     for c in cadcraft_engine::command_specs() {
+                        // Automation-only commands (`document.switch`, `properties.describe`…)
+                        // are no commands a person types.
+                        if c.id.contains('.') || c.label.is_empty() {
+                            continue;
+                        }
                         if !f.is_empty()
                             && !c.id.contains(&f)
                             && !c.label.to_ascii_lowercase().contains(&f)
@@ -396,10 +403,11 @@ fn commands(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
                         {
                             continue;
                         }
-                        if ui.link(c.id.to_ascii_uppercase()).clicked() {
+                        // The name in the interface language first, then the command to type.
+                        if ui.link(crate::i18n::t(c.label)).clicked() {
                             start = Some(c.id);
                         }
-                        ui.label(crate::i18n::t(c.label));
+                        ui.label(RichText::new(c.id.to_ascii_uppercase()).monospace());
                         ui.label(RichText::new(if c.aliases.is_empty() { String::new() } else { c.aliases.join(", ").to_ascii_uppercase() }).small());
                         ui.end_row();
                     }

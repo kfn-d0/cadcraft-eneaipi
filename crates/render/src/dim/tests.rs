@@ -441,6 +441,31 @@ fn text_that_does_not_fit_follows_dimtmove_1() {
     assert!(g.text_pos.dist(Vec2::new(3.0, 7.0)) < 1e-9, "{:?}", g.text_pos);
 }
 
+/// DIMTMOVE 0: text dragged along the dimension past an extension line keeps the dimension line
+/// running to it, on either side, instead of floating away from its dimension.
+#[test]
+fn text_placed_past_an_extension_line_keeps_the_dimension_line_to_it() {
+    let d = lin((0.0, 0.0), (10.0, 0.0), (0.0, 5.0), 0.0);
+    let longest = |g: &DimGeometry| g.lines_of(LineRole::Dim).flat_map(|l| l.iter().map(|p| p.x)).fold(f64::NEG_INFINITY, f64::max);
+    let lowest = |g: &DimGeometry| g.lines_of(LineRole::Dim).flat_map(|l| l.iter().map(|p| p.x)).fold(f64::INFINITY, f64::min);
+    let at = |x: f64| {
+        let mut placed = d.clone();
+        placed.user_text_pos = true;
+        placed.text_mid = Vec3::new(x, 5.0, 0.0);
+        dimension_geometry(&placed, &st_with(|s| s.text_move = 0), 1.0)
+    };
+    let inside = at(5.0);
+    assert!(longest(&at(25.0)) > longest(&inside) + 10.0, "the line reaches text past the second extension line");
+    assert!(lowest(&at(-15.0)) < lowest(&inside) - 10.0, "and past the first");
+    let none = {
+        let mut placed = d.clone();
+        placed.user_text_pos = true;
+        placed.text_mid = Vec3::new(25.0, 5.0, 0.0);
+        dimension_geometry(&placed, &st_with(|s| s.text_move = 2), 1.0)
+    };
+    assert!(longest(&none) < 15.0, "DIMTMOVE 2 draws no line to the text");
+}
+
 #[test]
 fn tolerance_and_limits() {
     let d = lin((0.0, 0.0), (10.0, 0.0), (0.0, 5.0), 0.0);

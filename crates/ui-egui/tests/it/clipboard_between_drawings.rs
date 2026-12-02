@@ -78,10 +78,20 @@ fn copy_in_one_drawing_and_paste_in_another() {
     let drawing = h.ctx.memory(|memory| memory.has_focus(egui::Id::unique("cadcraft-drawing")));
     assert!(drawing, "the drawing has the keyboard, not the clicked tab");
     // Ctrl+V: egui reports it as a Paste event with the system clipboard's text.
-    // Copied in another drawing: they land at the same coordinates, without asking for a point.
+    // Copied in another drawing: the insertion point is asked for, as within one drawing, and the
+    // base point puts the objects back at their coordinates.
     h.event(Event::Paste(text));
     h.run_steps(3);
-    assert!(h.state().session.running.is_none(), "{:?}", h.state().session.log.iter().rev().take(5).collect::<Vec<_>>());
+    assert_eq!(
+        h.state().session.running.as_ref().map(|r| r.id.as_str()),
+        Some("pasteclip"),
+        "{:?}",
+        h.state().session.log.iter().rev().take(5).collect::<Vec<_>>()
+    );
+    let base = h.state().session.clipboard_base;
+    h.state_mut().session.input(Input::Point(base)).unwrap();
+    h.run_steps(2);
+    assert!(h.state().session.running.is_none());
     let d = h.state().session.doc().unwrap();
     assert_eq!(d.model.len(), 2);
     assert!(d.model.iter().any(|e| matches!(&e.kind, EntityKind::Line(l) if l.a.x == 0.0 && l.b.x == 10.0)), "at the original coordinates");

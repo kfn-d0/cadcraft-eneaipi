@@ -142,8 +142,12 @@ fn pasteorig_pastes_only_into_another_drawing() {
     assert!(matches!(&pasted[0].kind, EntityKind::Line(l) if l.a.x == 10.0 && l.b.x == 30.0 && l.a.y == 20.0));
     assert!(s.doc().unwrap().block("DOOR").is_some());
 
-    // PASTECLIP started by a person in another drawing pastes at the same coordinates too.
+    // PASTECLIP started by a person in another drawing asks for the insertion point too: the
+    // objects follow the cursor by their base point, and the base point puts them back in place.
     s.start("pasteclip").unwrap();
+    assert!(s.prompt_text().contains("insertion point"), "{}", s.prompt_text());
+    let base = s.clipboard_base;
+    s.input(cadcraft_engine::Input::Point(base)).unwrap();
     assert!(s.running.is_none(), "{}", s.prompt_text());
     let pasted = model(&s);
     assert_eq!(pasted.len(), 4);
@@ -364,10 +368,11 @@ fn clipboard_travels_as_text() {
     let _ = a;
 }
 
-/// Pasted into another drawing whose view is elsewhere, the objects are brought into view; a view
-/// that already shows them is left as it was.
+/// Pasted into another drawing whose view is elsewhere, the objects follow the cursor by their base
+/// point and land where the point is given: the view stays where it is (it no longer jumps to the
+/// objects' original coordinates).
 #[test]
-fn paste_into_another_drawing_brings_the_objects_into_view() {
+fn paste_into_another_drawing_asks_for_the_point_and_keeps_the_view() {
     let mut s = Session::empty();
     let a = s.open_drawing(drawing_a(), "A", None);
     let b = s.open_drawing(drawing_b(), "B", None);
@@ -376,15 +381,16 @@ fn paste_into_another_drawing_brings_the_objects_into_view() {
     s.active = b;
     let far = cadcraft_engine::View { center: Vec2::new(5000.0, 5000.0), height: 10.0, twist: 0.0 };
     s.state_mut().unwrap().set_view(far);
+    let before = s.state().unwrap().zoom_frame();
+    let count = model(&s).len();
     s.start("pasteclip").unwrap();
-    let v = s.state().unwrap().zoom_frame();
-    let pasted = model(&s).into_iter().find(|e| matches!(e.kind, EntityKind::Line(_))).unwrap();
+    assert_eq!(model(&s).len(), count, "nothing is pasted before the point is given");
+    assert_eq!(s.state().unwrap().zoom_frame().center, before.center, "the view stays put");
+    let at = Vec2::new(5000.0, 5000.0);
+    s.input(cadcraft_engine::Input::Point(at)).unwrap();
+    assert_eq!(s.state().unwrap().zoom_frame().center, before.center, "the view stays put");
+    let pasted = model(&s).into_iter().filter(|e| matches!(e.kind, EntityKind::Line(_))).last().unwrap();
     let EntityKind::Line(l) = pasted.kind else { unreachable!() };
     let mid = (l.a.xy() + l.b.xy()) * 0.5;
-    assert!(v.center.dist(mid) < v.height, "the view went to the pasted objects: {v:?}, line at {mid:?}");
-
-    // A view that already shows them stays put.
-    let shown = s.state().unwrap().zoom_frame();
-    s.start("pasteclip").unwrap();
-    assert_eq!(s.state().unwrap().zoom_frame().center, shown.center);
+    assert!(before.center.dist(mid) < 1000.0, "pasted near the given point, in view: line at {mid:?}");
 }

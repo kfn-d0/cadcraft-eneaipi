@@ -1497,3 +1497,157 @@ menu	View	Exibir
 
 # ArtCraft feature naming
 	Additional Tools	Ferramentas adicionais
+
+# Properties palette (dimensions), commands and menus that showed in English
+	Above	Acima
+	Above text	Acima do texto
+	Alt enabled	Unidades alternativas ativas
+	Alt format	Formato alternativo
+	Alt precision	Precisão alternativa
+	Alt prefix	Prefixo alternativo
+	Alt round	Arredondamento alternativo
+	Alt scale factor	Fator de escala alternativo
+	Alt suffix	Sufixo alternativo
+	Alternate Units	Unidades alternativas
+	Angle format	Formato do ângulo
+	Angle precision	Precisão do ângulo
+	Annotative	Anotativo
+	Arc length symbol	Símbolo de comprimento de arco
+	Architectural stacked	Arquitetônico empilhado
+	Architectural tick	Traço arquitetônico
+	Arrow 1	Seta 1
+	Arrow 2	Seta 2
+	Arrows	Setas
+	At Ext Line 1	Na linha de extensão 1
+	At Ext Line 2	Na linha de extensão 2
+	At least	No mínimo
+	Before text	Antes do texto
+	Below	Abaixo
+	Best fit	Melhor ajuste
+	Bottom	Inferior
+	Bottom center	Inferior centro
+	Box blank	Caixa vazia
+	Box filled	Caixa preenchida
+	Center mark size	Tamanho da marca de centro
+	Closed blank	Fechada vazia
+	Closed filled	Fechada preenchida
+	Columns	Colunas
+	Comma	Vírgula
+	Datum triangle	Triângulo de referência
+	Datum triangle filled	Triângulo de referência preenchido
+	Decimal degrees	Graus decimais
+	Decimal separator	Separador decimal
+	Degrees Minutes Seconds	Graus Minutos Segundos
+	Diagonal stacking	Empilhamento diagonal
+	Dim line color	Cor da linha de cota
+	Dim line ext	Extensão da linha de cota
+	Dim line forced	Forçar linha de cota
+	Dim line linetype	Tipo de linha da linha de cota
+	Dim line lineweight	Espessura da linha de cota
+	Dim prefix	Prefixo da cota
+	Dim roundoff	Arredondamento da cota
+	Dim scale linear	Escala linear da cota
+	Dim suffix	Sufixo da cota
+	Dim units	Unidades da cota
+	Dot	Ponto
+	Dot blank	Ponto vazio
+	Dot small	Ponto pequeno
+	Exactly	Exatamente
+	Ext line 1 linetype	Tipo de linha da linha de extensão 1
+	Ext line 2 linetype	Tipo de linha da linha de extensão 2
+	Ext line color	Cor da linha de extensão
+	Ext line ext	Prolongamento da linha de extensão
+	Ext line fixed	Linha de extensão de comprimento fixo
+	Ext line length	Comprimento da linha de extensão
+	Ext line lineweight	Espessura da linha de extensão
+	Ext line offset	Afastamento da linha de extensão
+	Fit	Ajuste
+	Fraction format	Formato de fração
+	Fractional stacked	Fracionário empilhado
+	Gradians	Grados
+	Hide dim line 1	Ocultar linha de cota 1
+	Hide dim line 2	Ocultar linha de cota 2
+	Hide ext line 1	Ocultar linha de extensão 1
+	Hide ext line 2	Ocultar linha de extensão 2
+	Horizontal stacking	Empilhamento horizontal
+	Integral	Integral
+	Jog angle	Ângulo de quebra
+	Justification	Justificação
+	Keep dim line with text	Manter linha de cota com o texto
+	Line space distance	Distância do espaçamento de linhas
+	Line space factor	Fator de espaçamento de linhas
+	Line space style	Estilo de espaçamento de linhas
+	Lines & Arrows	Linhas e setas
+	Lower tolerance	Tolerância inferior
+	Measurement	Medida
+	Middle	Meio
+	Middle center	Meio centro
+	Middle left	Meio esquerda
+	Middle right	Meio direita
+	Misc	Diversos
+	Move text, add leader	Mover texto, adicionar linha de chamada
+	Move text, no leader	Mover texto, sem linha de chamada
+	Not stacked	Não empilhado
+	Obliquing	Inclinação
+	Open 30	Aberta 30
+	Open arrow	Seta aberta
+	Origin indicator	Indicador de origem
+	Origin indicator 2	Indicador de origem 2
+	Outside	Fora
+	Over Ext Line 1	Sobre a linha de extensão 1
+	Over Ext Line 2	Sobre a linha de extensão 2
+	Period	Ponto final
+	Primary Units	Unidades primárias
+	Right angle	Ângulo reto
+	Small	Pequena
+	Space	Espaço
+	Style	Estilo
+	Suppress arrows	Suprimir setas
+	Text and arrows	Texto e setas
+	Text inside	Texto dentro
+	Text inside align	Alinhamento do texto dentro
+	Text movement	Movimento do texto
+	Text offset	Afastamento do texto
+	Text outside align	Alinhamento do texto fora
+	Text pos hor	Posição horizontal do texto
+	Text pos vert	Posição vertical do texto
+	Text position X	Posição X do texto
+	Text position Y	Posição Y do texto
+	Text rotation	Rotação do texto
+	Tick size	Tamanho do traço
+	Tolerance height	Altura da tolerância
+	Tolerance pos vert	Posição vertical da tolerância
+	Tolerance precision	Precisão da tolerância
+	Tolerances	Tolerâncias
+	Top	Superior
+	Top center	Superior centro
+	Upper tolerance	Tolerância superior
+	Windows desktop	Área de trabalho do Windows
+	3 Point	3 pontos
+	Change	Alterar
+	Clip Xref	Recortar referência externa
+	DView	Vista dinâmica
+	Dimension Style	Estilo de cota
+	Dimension Style Overrides	Substituições do estilo de cota
+	Extended Trim	Aparar estendido
+	Generate Boundary	Gerar contorno
+	Import PDF...	Importar PDF...
+	Menu Bar	Barra de menus
+	Multiple Insert	Inserção múltipla
+	New Layout from Area...	Novo layout a partir de área...
+	New UCS	Novo SCU
+	Origin	Origem
+	Paste Table	Colar tabela
+	Quick Leader	Linha de chamada rápida
+	Raster Image Reference...	Referência de imagem raster...
+	Raster Images	Imagens raster
+	Remove Style Overrides	Remover substituições de estilo
+	Save as New Style...	Salvar como novo estilo...
+	UCS	SCU
+	Units	Unidades
+	World	Universal
+	Write Block Pick	Gravar bloco por seleção
+	Xref	Referência externa
+	Xref Clip Frame	Moldura de recorte da referência externa
+	Z	Z
+	Reset Command Line Size	Restaurar tamanho da linha de comando

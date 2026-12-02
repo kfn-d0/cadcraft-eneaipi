@@ -25,6 +25,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{note?: default the last command's name, baseline?: bool (keep the file on disk first)} → {snapshot: null when nothing changed}: keeps the active drawing as it is now, saved or not")
             .enabled(has_doc)
             .noundo(),
+        CommandSpec::new("history.auto", "Automatic History", run_auto)
+            .params("{on?: bool (turn automatic snapshots of each edit and save on or off, kept across restarts)} → {on, available: whether this host keeps automatic snapshots at all}")
+            .enabled(always)
+            .noundo(),
         CommandSpec::new("history.extract", "Save Snapshot Copy", run_extract)
             .params("{timestamp, to: file to write, path?} → {path}")
             .enabled(always)
@@ -58,6 +62,10 @@ fn run_capture(_: &mut Session, _: &Value) -> Result<Value> {
     Err(web("history.capture"))
 }
 #[cfg(target_arch = "wasm32")]
+fn run_auto(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(web("history.auto"))
+}
+#[cfg(target_arch = "wasm32")]
 fn run_extract(_: &mut Session, _: &Value) -> Result<Value> {
     Err(web("history.extract"))
 }
@@ -71,7 +79,7 @@ fn run_restore(_: &mut Session, _: &Value) -> Result<Value> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-use native::{run_capture, run_checkpoint, run_extract, run_list, run_preview, run_restore};
+use native::{run_auto, run_capture, run_checkpoint, run_extract, run_list, run_preview, run_restore};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -105,6 +113,15 @@ mod native {
         let store = store("history.list", &path)?;
         let list = store.list().map_err(|e| bad("history.list", e.to_string()))?;
         Ok(json!({ "path": path, "snapshots": list.iter().map(snapshot_json).collect::<Vec<_>>() }))
+    }
+
+    /// Turn automatic snapshots on or off (`on`), or only say whether they are.
+    pub fn run_auto(_: &mut Session, p: &Value) -> Result<Value> {
+        if let Some(on) = p.get("on") {
+            let on = on.as_bool().ok_or_else(|| bad("history.auto", "`on` must be true or false"))?;
+            crate::history::set_user_auto(on).map_err(|e| bad("history.auto", e.to_string()))?;
+        }
+        Ok(json!({ "on": crate::history::auto(), "available": crate::history::auto_available() }))
     }
 
     pub fn run_checkpoint(s: &mut Session, p: &Value) -> Result<Value> {

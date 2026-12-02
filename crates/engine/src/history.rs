@@ -299,14 +299,55 @@ static AUTO: AtomicBool = AtomicBool::new(false);
 /// The folder histories are kept under when not the settings folder (tests).
 static ROOT: Mutex<Option<PathBuf>> = Mutex::new(None);
 
-/// Turn automatic snapshots at QSAVE on or off.
+/// The user turned automatic snapshots off ([`set_user_auto`]); kept across restarts as
+/// [`USER_OFF_FILE`] in the history folder.
+static USER_OFF: AtomicBool = AtomicBool::new(false);
+/// The marker file, in the folder histories are kept under, that keeps automatic snapshots off.
+const USER_OFF_FILE: &str = "automatic-off";
+
+/// Allow automatic snapshots (the host has a settings folder for them) or not. Reads whether the
+/// user turned them off.
 pub fn set_auto(on: bool) {
     AUTO.store(on, Ordering::Relaxed);
+    USER_OFF.store(on && user_off_marker().is_some_and(|m| m.exists()), Ordering::Relaxed);
 }
 
-/// Whether automatic snapshots are on ([`set_auto`]).
+/// Whether automatic snapshots are taken: the host allows them ([`set_auto`]) and the user didn't
+/// turn them off ([`set_user_auto`]).
 pub fn auto() -> bool {
+    AUTO.load(Ordering::Relaxed) && !USER_OFF.load(Ordering::Relaxed)
+}
+
+/// Whether the host allows automatic snapshots at all ([`set_auto`]).
+pub fn auto_available() -> bool {
     AUTO.load(Ordering::Relaxed)
+}
+
+/// Turn automatic snapshots (each edit and each save) on or off for this user, across restarts.
+/// Manual checkpoints and the snapshots already kept are not touched.
+pub fn set_user_auto(on: bool) -> io::Result<()> {
+    let marker = user_off_marker().ok_or_else(|| io::Error::other("there is no settings folder to keep the history in"))?;
+    if on {
+        match std::fs::remove_file(&marker) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+    } else {
+        if let Some(dir) = marker.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(
+            &marker,
+            b"Automatic local history snapshots are off. Delete this file to turn them on.
+",
+        )?;
+    }
+    USER_OFF.store(!on, Ordering::Relaxed);
+    Ok(())
+}
+
+fn user_off_marker() -> Option<PathBuf> {
+    root().map(|r| r.join(DIR).join(USER_OFF_FILE))
 }
 
 /// Keep histories under `dir` instead of the settings folder (`None`: the settings folder).
@@ -324,7 +365,7 @@ pub fn root() -> Option<PathBuf> {
 /// Keep the file just saved at `path` as an automatic snapshot, when [`set_auto`] turned them
 /// on. Errors are logged, never reported to the save: history must not get in the way of saving.
 pub fn after_save(path: &str) {
-    if !AUTO.load(Ordering::Relaxed) {
+    if !auto() {
         return;
     }
     let path = Path::new(path);

@@ -15,6 +15,8 @@ use crate::menus::Entry;
 pub const MENU: &str = "History";
 /// Create Checkpoint…: asks for a note, then keeps the drawing file as a checkpoint.
 pub const CHECKPOINT: &str = "ui.history.checkpoint";
+/// Turn automatic snapshots (each edit and save) on or off: `{on?}`, default the other way.
+pub const AUTO: &str = "ui.history.auto";
 /// A snapshot in the menu: `ui.history.item.<timestamp>` asks what to do with it.
 const ITEM: &str = "ui.history.item.";
 /// Open a snapshot read-only in a new window: `{timestamp}`.
@@ -128,6 +130,10 @@ pub fn entries(app: &CadApp) -> Vec<Entry> {
     let path = active_path(app);
     app.history.refresh(path.as_deref());
     let mut v = vec![Entry::Item { label: "Create Checkpoint...".into(), id: CHECKPOINT.into(), shortcut: None, enabled: path.is_some() }];
+    if cadcraft_engine::history::auto_available() {
+        let label = if cadcraft_engine::history::auto() { "Turn Off Automatic History" } else { "Turn On Automatic History" };
+        v.push(Entry::Item { label: label.into(), id: AUTO.into(), shortcut: None, enabled: true });
+    }
     let cache = app.history.cache.borrow();
     if cache.items.is_empty() {
         let none = if path.is_some() { "No snapshots yet" } else { "Save the drawing to keep its history" };
@@ -154,6 +160,9 @@ pub fn route(app: &mut CadApp, id: &str, params: &Value) -> Option<Result<Value,
     if id == CHECKPOINT {
         return Some(checkpoint(app, params));
     }
+    if id == AUTO {
+        return Some(toggle_auto(app, params));
+    }
     if let Some(t) = id.strip_prefix(ITEM).and_then(|t| t.parse::<i64>().ok()) {
         return Some(choose(app, t));
     }
@@ -174,6 +183,19 @@ fn path_param(app: &CadApp, params: &Value) -> Result<String, String> {
         .map(str::to_string)
         .or_else(|| active_path(app))
         .ok_or_else(|| crate::i18n::t("Save the drawing to keep its history").to_string())
+}
+
+/// Turn automatic snapshots on or off (`on`, default the other way). Manual checkpoints and the
+/// snapshots already kept stay.
+fn toggle_auto(app: &mut CadApp, params: &Value) -> Result<Value, String> {
+    let on = params.get("on").and_then(Value::as_bool).unwrap_or(!cadcraft_engine::history::auto());
+    let r = app.run("history.auto", json!({ "on": on }))?;
+    // Edits made while it was off are not captured later on.
+    app.history.pending = None;
+    app.history.captured.clear();
+    app.history.invalidate();
+    app.set_status(crate::i18n::t(if on { "Automatic history on: each edit is kept" } else { "Automatic history off: only checkpoints are kept" }));
+    Ok(r)
 }
 
 /// From the menu (no `note`): ask for the note. With `note`: keep the checkpoint.

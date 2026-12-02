@@ -1683,3 +1683,8 @@ menu	View	Exibir
 	Capture Snapshot	Capturar revisão
 	Save Snapshot Copy	Salvar cópia da revisão
 	Snapshot Preview Copy	Cópia de visualização da revisão
+	Automatic History	Histórico automático
+	Turn Off Automatic History	Desativar histórico automático
+	Turn On Automatic History	Ativar histórico automático
+	Automatic history on: each edit is kept	Histórico automático ativado: cada edição é guardada
+	Automatic history off: only checkpoints are kept	Histórico automático desativado: só os checkpoints são guardados

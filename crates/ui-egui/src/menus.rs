@@ -144,6 +144,8 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     #[cfg(not(target_arch = "wasm32"))]
     ("ui.history.checkpoint", "Create Checkpoint...", &[], None),
     #[cfg(not(target_arch = "wasm32"))]
+    ("ui.history.auto", "Automatic History", &[], None),
+    #[cfg(not(target_arch = "wasm32"))]
     ("ui.history.preview", "Open Snapshot in New Window", &[], None),
     #[cfg(not(target_arch = "wasm32"))]
     ("ui.history.replace", "Replace File with Snapshot", &[], None),

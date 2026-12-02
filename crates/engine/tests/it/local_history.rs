@@ -76,6 +76,22 @@ fn qsave_checkpoint_and_restore() {
     s.execute("history.extract", &json!({ "timestamp": captured["timestamp"], "to": copy.to_string_lossy() })).unwrap();
     assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(&path).unwrap(), "the copy is the restored snapshot");
 
+    // Automatic snapshots turned off: a changed QSAVE keeps nothing, across a restart too; a
+    // checkpoint is still kept. Turned on again, QSAVE keeps snapshots again.
+    assert_eq!(s.execute("history.auto", &json!({ "on": false })).unwrap()["on"], json!(false));
+    cadcraft_engine::history::set_auto(true);
+    assert!(!cadcraft_engine::history::auto(), "the choice outlives a restart");
+    let before = snapshots(&mut s).len();
+    s.execute("line", &json!({ "points": [[0, 0], [3, 3]] })).unwrap();
+    s.execute("qsave", &json!({})).unwrap();
+    assert_eq!(snapshots(&mut s).len(), before, "no automatic snapshot while off");
+    s.execute("history.checkpoint", &json!({ "note": "kept by hand" })).unwrap();
+    assert_eq!(snapshots(&mut s).len(), before + 1, "checkpoints still work");
+    assert_eq!(s.execute("history.auto", &json!({ "on": true })).unwrap()["on"], json!(true));
+    s.execute("line", &json!({ "points": [[0, 0], [4, 4]] })).unwrap();
+    s.execute("qsave", &json!({})).unwrap();
+    assert!(snapshots(&mut s).len() > before + 1, "QSAVE keeps snapshots again");
+
     cadcraft_engine::history::set_auto(false);
     cadcraft_engine::history::set_root(None);
     let _ = std::fs::remove_dir_all(&dir);

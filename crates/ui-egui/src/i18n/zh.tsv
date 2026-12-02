@@ -1544,3 +1544,8 @@ menu	View	视图
 	Open Snapshot in New Window	在新窗口中打开快照
 	Replace File with Snapshot	用快照替换文件
 	Save Snapshot Copy As...	将快照副本另存为...
+	Automatic History	自动历史记录
+	Turn Off Automatic History	关闭自动历史记录
+	Turn On Automatic History	开启自动历史记录
+	Automatic history on: each edit is kept	自动历史记录已开启：每次编辑都会保存
+	Automatic history off: only checkpoints are kept	自动历史记录已关闭：仅保存检查点

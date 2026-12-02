@@ -1,5 +1,6 @@
 //! The History menu (after Help) for local snapshot history ([`cadcraft_engine::history`]):
-//! Create Checkpoint… and the active drawing file's snapshots, newest first. Choosing a snapshot
+//! Create Checkpoint… and the active drawing file's snapshots, newest first. Edits are captured
+//! automatically a moment after each one, saved or not ([`capture_edits`]). Choosing a snapshot
 //! asks what to do with it: open it read-only in a new window (the default), put it back over
 //! the file (keeping the current state first) or save a copy elsewhere. Everything goes through
 //! the engine's `history.*` commands, so automation can do the same. The web build has no
@@ -23,7 +24,9 @@ pub const REPLACE: &str = "ui.history.replace";
 /// Save a copy of a snapshot through the save dialog: `{timestamp}`.
 pub const SAVE_COPY: &str = "ui.history.savecopy";
 /// The most snapshots the menu lists.
-const MENU_ITEMS: usize = 40;
+const MENU_ITEMS: usize = 60;
+/// How long a drawing stays unchanged, with no command running, before its edits are captured.
+const IDLE: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// One snapshot as the menu shows it.
 #[derive(Clone, Debug)]
@@ -50,6 +53,12 @@ pub struct HistoryUi {
     /// The snapshot whose actions are being offered.
     chosen: Option<Chosen>,
     cache: std::cell::RefCell<Cache>,
+    /// The revision of each drawing (by uid) last captured, or seen when it was opened.
+    captured: std::collections::HashMap<u64, u64>,
+    /// Drawings whose file on disk was kept before their first captured edit.
+    baselined: std::collections::HashSet<u64>,
+    /// An edit waiting for the drawing to settle: (uid, revision, since).
+    pending: Option<(u64, u64, web_time::Instant)>,
 }
 
 /// A snapshot chosen from the menu, for the drawing file it belongs to.
@@ -109,7 +118,7 @@ fn label(item: &Item) -> String {
     }
     if !item.note.is_empty() {
         s.push_str(": ");
-        s.push_str(&item.note);
+        s.push_str(crate::i18n::t(&item.note));
     }
     s
 }
@@ -236,8 +245,54 @@ fn save_copy(app: &mut CadApp, params: &Value, timestamp: i64) -> Result<Value, 
     picked.unwrap_or_else(|| Err(crate::i18n::t("There is no save dialog here; pass `to`").to_string()))
 }
 
-/// The Create Checkpoint and snapshot action windows, while one is asked for.
+/// Capture the active drawing's edits: once its revision changed and it has stayed unchanged
+/// for [`IDLE`] with no command running, its state in memory (saved or not) becomes an automatic
+/// snapshot noted with the last command's name. The first capture of a drawing keeps its file
+/// on disk first, so the state it was opened in can always be gone back to.
+fn capture_edits(app: &mut CadApp, ctx: &egui::Context) {
+    if !cadcraft_engine::history::auto() {
+        return;
+    }
+    let Ok(st) = app.session.state() else { return };
+    let (uid, revision) = (st.uid, st.revision);
+    if st.path.is_none() {
+        return;
+    }
+    let h = &mut app.history;
+    match h.captured.get(&uid) {
+        // First seen (just opened or saved for the first time): that state is the file's.
+        None => {
+            h.captured.insert(uid, revision);
+            return;
+        }
+        Some(&seen) if seen == revision => {
+            h.pending = None;
+            return;
+        }
+        Some(_) => {}
+    }
+    let now = web_time::Instant::now();
+    if h.pending.is_none_or(|(u, r, _)| u != uid || r != revision) {
+        h.pending = Some((uid, revision, now));
+    }
+    let settled = h.pending.is_some_and(|(_, _, since)| since.elapsed() >= IDLE);
+    if !settled || app.session.prompting() {
+        ctx.request_repaint_after(IDLE);
+        return;
+    }
+    let baseline = h.baselined.insert(uid);
+    h.pending = None;
+    h.captured.insert(uid, revision);
+    match app.session.execute("history.capture", &json!({ "baseline": baseline })) {
+        Ok(_) => app.history.invalidate(),
+        Err(e) => log::warn!("history: {e}"),
+    }
+}
+
+/// The Create Checkpoint and snapshot action windows, while one is asked for; and the capture
+/// of edits.
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
+    capture_edits(app, ctx);
     checkpoint_window(app, ctx);
     chosen_window(app, ctx);
 }

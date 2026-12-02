@@ -1,5 +1,5 @@
-//! Local history through the commands: QSAVE keeps snapshots, a checkpoint keeps a note, and
-//! restoring keeps the unsaved state first and reloads the open drawing.
+//! Local history through the commands: QSAVE keeps snapshots, edits are captured unsaved, a
+//! checkpoint keeps a note, and restoring keeps the unsaved state first and reloads the drawing.
 
 use cadcraft_engine::Session;
 use cadcraft_engine::cmd::file::{IoHooks, set_io};
@@ -58,8 +58,22 @@ fn qsave_checkpoint_and_restore() {
         snapshots(&mut s).iter().filter(|x| x["manual"] == json!(true)).filter_map(|x| x["note"].as_str().map(str::to_string)).collect();
     assert!(notes.iter().any(|n| n.starts_with("unsaved changes")), "the unsaved drawing was kept first: {notes:?}");
 
+    // Edits are captured without saving: the drawing as it is in memory, noted with the command.
+    let before = snapshots(&mut s).len();
+    s.execute("line", &json!({ "points": [[0, 0], [0, 7]] })).unwrap();
+    let r = s.execute("history.capture", &json!({})).unwrap();
+    assert!(!r["snapshot"]["note"].as_str().unwrap_or_default().is_empty(), "noted with the last command: {r}");
+    assert!(s.state().unwrap().is_dirty(), "capturing doesn't save the drawing");
+    assert_eq!(snapshots(&mut s).len(), before + 1);
+    assert!(s.execute("history.capture", &json!({})).unwrap()["snapshot"].is_null(), "no change, no snapshot");
+    let edited = model_count(&s);
+    s.execute("u", &json!({})).unwrap();
+    let captured = snapshots(&mut s).first().cloned().unwrap_or_default();
+    s.execute("history.restore", &json!({ "timestamp": captured["timestamp"] })).unwrap();
+    assert_eq!(model_count(&s), edited, "an unsaved edit can be restored");
+
     let copy = dir.join("copy.dxf");
-    s.execute("history.extract", &json!({ "timestamp": saved["timestamp"], "to": copy.to_string_lossy() })).unwrap();
+    s.execute("history.extract", &json!({ "timestamp": captured["timestamp"], "to": copy.to_string_lossy() })).unwrap();
     assert_eq!(std::fs::read(&copy).unwrap(), std::fs::read(&path).unwrap(), "the copy is the restored snapshot");
 
     cadcraft_engine::history::set_auto(false);

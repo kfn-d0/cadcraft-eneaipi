@@ -304,6 +304,11 @@ pub fn set_auto(on: bool) {
     AUTO.store(on, Ordering::Relaxed);
 }
 
+/// Whether automatic snapshots are on ([`set_auto`]).
+pub fn auto() -> bool {
+    AUTO.load(Ordering::Relaxed)
+}
+
 /// Keep histories under `dir` instead of the settings folder (`None`: the settings folder).
 pub fn set_root(dir: Option<PathBuf>) {
     if let Ok(mut root) = ROOT.lock() {
@@ -324,7 +329,7 @@ pub fn after_save(path: &str) {
     }
     let path = Path::new(path);
     let Some(store) = Store::for_drawing(path) else { return };
-    if let Err(e) = store.record_file("", false) {
+    if let Err(e) = store.record_file("Saved", false) {
         log::warn!("history: {}: {e}", path.display());
     }
 }

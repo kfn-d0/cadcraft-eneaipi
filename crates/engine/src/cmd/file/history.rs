@@ -21,6 +21,10 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{note?, path?} → {snapshot, unsaved: the drawing has changes the file doesn't hold yet}")
             .enabled(has_doc)
             .noundo(),
+        CommandSpec::new("history.capture", "Capture Snapshot", run_capture)
+            .params("{note?: default the last command's name, baseline?: bool (keep the file on disk first)} → {snapshot: null when nothing changed}: keeps the active drawing as it is now, saved or not")
+            .enabled(has_doc)
+            .noundo(),
         CommandSpec::new("history.extract", "Save Snapshot Copy", run_extract)
             .params("{timestamp, to: file to write, path?} → {path}")
             .enabled(always)
@@ -50,6 +54,10 @@ fn run_checkpoint(_: &mut Session, _: &Value) -> Result<Value> {
     Err(web("history.checkpoint"))
 }
 #[cfg(target_arch = "wasm32")]
+fn run_capture(_: &mut Session, _: &Value) -> Result<Value> {
+    Err(web("history.capture"))
+}
+#[cfg(target_arch = "wasm32")]
 fn run_extract(_: &mut Session, _: &Value) -> Result<Value> {
     Err(web("history.extract"))
 }
@@ -63,7 +71,7 @@ fn run_restore(_: &mut Session, _: &Value) -> Result<Value> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-use native::{run_checkpoint, run_extract, run_list, run_preview, run_restore};
+use native::{run_capture, run_checkpoint, run_extract, run_list, run_preview, run_restore};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod native {
@@ -108,6 +116,28 @@ mod native {
         // A checkpoint keeps the file as saved: say when the drawing holds more than that.
         let unsaved = s.state().is_ok_and(|st| st.path.as_deref() == Some(path.as_str()) && st.is_dirty());
         Ok(json!({ "path": path, "snapshot": snapshot_json(&snap), "unsaved": unsaved }))
+    }
+
+    /// Keep the active drawing as it is in memory (with its unsaved edits) as an automatic
+    /// snapshot, noted with the last command's name. With `baseline`, the file on disk is kept
+    /// first, so the state the drawing was opened in can be gone back to.
+    pub fn run_capture(s: &mut Session, p: &Value) -> Result<Value> {
+        let st = s.state()?;
+        let path = st.path.clone().ok_or_else(|| bad("history.capture", "the drawing has no file yet; save it first"))?;
+        let note = match str_param(p, "note") {
+            Some(n) => n.to_string(),
+            None => st.undo.last().map(|u| u.label.clone()).unwrap_or_default(),
+        };
+        let store = store("history.capture", &path)?;
+        let now = crate::history::now_ms();
+        if p.get("baseline").and_then(Value::as_bool) == Some(true)
+            && let Ok(bytes) = std::fs::read(&path)
+        {
+            store.record(&bytes, "File as opened", false, now).map_err(|e| bad("history.capture", e.to_string()))?;
+        }
+        let (bytes, _) = super::super::write_bytes(s, "history.capture", &path, &super::super::SaveAs::default())?;
+        let snap = store.record(&bytes, &note, false, now).map_err(|e| bad("history.capture", e.to_string()))?;
+        Ok(json!({ "path": path, "snapshot": snap.as_ref().map(snapshot_json) }))
     }
 
     pub fn run_extract(s: &mut Session, p: &Value) -> Result<Value> {

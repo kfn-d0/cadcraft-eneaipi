@@ -1531,3 +1531,15 @@ menu	View	视图
 
 # ArtCraft feature naming
 	Additional Tools	其他工具
+
+# Local history
+	Local History	本地历史记录
+	Create Checkpoint	创建检查点
+	Create Checkpoint...	创建检查点...
+	Capture Snapshot	捕获快照
+	Save Snapshot Copy	保存快照副本
+	Snapshot Preview Copy	快照预览副本
+	Restore Snapshot	恢复快照
+	Open Snapshot in New Window	在新窗口中打开快照
+	Replace File with Snapshot	用快照替换文件
+	Save Snapshot Copy As...	将快照副本另存为...

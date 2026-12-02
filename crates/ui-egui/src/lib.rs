@@ -41,6 +41,8 @@ pub mod framework;
 pub mod arraydlg;
 pub mod finddlg;
 pub mod hatchdlg;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod history_ui;
 mod line_editor;
 mod mtext_editor;
 mod panel_state;
@@ -394,6 +396,9 @@ pub struct CadApp {
     pub autosave: Option<cadcraft_engine::autosave::Autosaver>,
     /// Drawing Recovery: autosave files a crashed app left behind.
     pub recovery: autosave::Recovery,
+    /// The History menu: local snapshots of the drawing file ([`history_ui`]).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub history: history_ui::HistoryUi,
     /// GPU errors and device loss reported by wgpu ([`gpu::GpuFaults`]).
     pub gpu_faults: std::sync::Arc<gpu::GpuFaults>,
     /// The notice shown after one (see [`autosave::gpu_notice`]).
@@ -472,6 +477,8 @@ impl CadApp {
             save_loss_accepted: None,
             autosave: None,
             recovery: autosave::Recovery::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            history: history_ui::HistoryUi::default(),
             gpu_faults: std::sync::Arc::default(),
             gpu_notice: None,
             fault: fault::UiFault::default(),
@@ -1271,6 +1278,8 @@ impl CadApp {
         closing::prompt(self, ui.ctx());
         save_loss::prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());
+        #[cfg(not(target_arch = "wasm32"))]
+        history_ui::show(self, ui.ctx());
         autosave::gpu_notice(self, ui.ctx());
         autosave::failure_notice(self, ui.ctx());
         self.run_framework_dialogs(ui);

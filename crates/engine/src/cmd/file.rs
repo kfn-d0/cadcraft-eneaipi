@@ -200,6 +200,7 @@ fn proxies_lost(d: &Drawing, version: Version) -> std::collections::BTreeMap<Str
 
 /// COMPARE (drawing comparison).
 pub mod compare;
+pub mod history;
 
 /// Decode a raster image file (PNG, JPEG, BMP, TIFF) to pixels: installed by the app with the
 /// image reader, a lower layer.
@@ -897,6 +898,12 @@ fn run_save(s: &mut Session, p: &Value) -> Result<Value> {
         None => s.state()?.path.clone().ok_or_else(|| bad("qsave", "drawing has no file name yet; use saveas {path}"))?,
     };
     let (n, notes) = save_to(s, &path)?;
+    // Local history: a snapshot of the file just saved (never under automation roots, whose
+    // settings folder is the server's own; never fails the save).
+    #[cfg(not(target_arch = "wasm32"))]
+    if is_drawing_file(&path) && crate::file_access::current().is_none() {
+        crate::history::after_save(&path);
+    }
     let mut r = saved(&path, n);
     report_notes(s, &mut r, notes);
     Ok(r)
@@ -906,6 +913,11 @@ fn run_saveas(s: &mut Session, p: &Value) -> Result<Value> {
     let path = str_param(p, "path").ok_or_else(|| bad("saveas", "`path` is required"))?.to_string();
     let opts = save_options("saveas", p)?;
     let (n, notes) = save_as(s, "saveas", &path, &opts)?;
+    // Ctrl+S on a drawing with no file yet saves as: its history starts here.
+    #[cfg(not(target_arch = "wasm32"))]
+    if is_drawing_file(&path) && crate::file_access::current().is_none() {
+        crate::history::after_save(&path);
+    }
     let mut r = saved(&path, n);
     report_notes(s, &mut r, notes);
     if is_drawing_file(&path) {

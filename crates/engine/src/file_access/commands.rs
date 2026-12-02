@@ -67,6 +67,11 @@ pub const FILES: &[&str] = &[
 pub const REFUSED: &[(&str, &str)] = &[
     ("drawingrecovery", "it works on the autosave folder (SAVEFILEPATH), which is the server's own"),
     ("blocklibraries", "it keeps its list of libraries in the settings folder, which is the server's own"),
+    ("history.list", "local history is kept in the settings folder, which is the server's own"),
+    ("history.checkpoint", "local history is kept in the settings folder, which is the server's own"),
+    ("history.extract", "local history is kept in the settings folder, which is the server's own"),
+    ("history.preview", "local history is kept in the settings folder, which is the server's own"),
+    ("history.restore", "local history is kept in the settings folder, which is the server's own"),
 ];
 
 /// Commands that touch no file.

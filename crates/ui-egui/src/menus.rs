@@ -140,6 +140,14 @@ pub const UI_COMMANDS: &[(&str, &str, &[&str], Option<&str>)] = &[
     ("ui.dialog.find", "Find and Replace", &[], Some("Cmd+F")),
     ("ui.shortcuts", "Keyboard Shortcuts...", &["Tools", "Customize", "Keyboard Shortcuts..."], None),
     ("ui.language", "Language", &[], None),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("ui.history.checkpoint", "Create Checkpoint...", &[], None),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("ui.history.preview", "Open Snapshot in New Window", &[], None),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("ui.history.replace", "Replace File with Snapshot", &[], None),
+    #[cfg(not(target_arch = "wasm32"))]
+    ("ui.history.savecopy", "Save Snapshot Copy As...", &[], None),
     ("ui.noop", "", &[], None),
     ("ui.quit", "Quit CADCraft", &[], Some("Cmd+Q")),
 ];
@@ -196,6 +204,10 @@ fn route_ui_subsystems(app: &mut CadApp, id: &str, params: &Value) -> Option<Res
         return Some(r);
     }
     if let Some(r) = crate::options::route(app, id, params) {
+        return Some(r);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(r) = crate::history_ui::route(app, id, params) {
         return Some(r);
     }
     None
@@ -774,6 +786,18 @@ pub fn tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
     out
 }
 
+/// The menus of the menu bar: [`tree`] and, on the desktop, History after Help.
+pub fn bar_tree(app: &CadApp) -> Vec<(String, Vec<Entry>)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        crate::history_ui::with_menu(app, tree(app))
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        tree(app)
+    }
+}
+
 /// The items of File ▸ Open Recent: the recent files by name, newest first, then Clear Recent Files.
 pub fn recent_entries(app: &CadApp) -> Vec<Entry> {
     let mut entries: Vec<Entry> = app
@@ -828,7 +852,7 @@ pub(crate) fn entry_ui(ui: &mut egui::Ui, e: &Entry, clicked: &mut Option<String
 
 pub fn menu_bar(app: &mut CadApp, ui: &mut egui::Ui) {
     let t = crate::theme::Tokens::get();
-    let tree = tree(app);
+    let tree = bar_tree(app);
     let mut clicked = None;
     egui::Panel::top("cc_menubar").exact_size(22.0).frame(egui::Frame::NONE.fill(t.chrome_dark).inner_margin(egui::Margin::symmetric(6, 0))).show(
         ui,

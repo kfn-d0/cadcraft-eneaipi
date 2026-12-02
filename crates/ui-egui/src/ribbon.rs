@@ -728,34 +728,18 @@ fn collapsed_width(ui: &egui::Ui, panel: &PanelDef) -> f32 {
 /// Which panels are shown in full: all of them while they fit, then the rightmost ones collapse
 /// first, as Windows CAD ribbons do when the window narrows.
 pub fn fit(full: &[f32], collapsed: &[f32], room: f32) -> Vec<bool> {
-    fit_keeping(full, collapsed, room, &[])
-}
-
-/// [`fit`], with the panels `keep` marks collapsing only after every other one: their lists
-/// (colour, lineweight, linetype, layer) have no place in a collapsed panel's menu.
-pub fn fit_keeping(full: &[f32], collapsed: &[f32], room: f32, keep: &[bool]) -> Vec<bool> {
     let mut expanded = vec![true; full.len()];
     let total = |e: &[bool]| -> f32 {
         e.iter().enumerate().map(|(i, x)| if *x { full.get(i).copied().unwrap_or(0.0) } else { collapsed.get(i).copied().unwrap_or(0.0) }).sum()
     };
-    let kept = |i: usize| keep.get(i).copied().unwrap_or(false);
-    for last_pass in [false, true] {
-        let mut i = full.len();
-        while total(&expanded) > room && i > 0 {
-            i -= 1;
-            if kept(i) == last_pass
-                && let Some(e) = expanded.get_mut(i)
-            {
-                *e = false;
-            }
+    let mut i = full.len();
+    while total(&expanded) > room && i > 0 {
+        i -= 1;
+        if let Some(e) = expanded.get_mut(i) {
+            *e = false;
         }
     }
     expanded
-}
-
-/// Whether `panel` holds lists a collapsed panel's menu can't show (colour, layer…).
-fn has_lists(panel: &PanelDef) -> bool {
-    panel.cells.iter().any(|c| matches!(c, Cell::Lists(..) | Cell::ListIcons(..)))
 }
 
 // ------------------------------------------------------------------------------------------
@@ -1123,8 +1107,7 @@ pub fn ribbon(app: &mut CadApp, ui: &mut egui::Ui) {
         let Some(tab) = TABS.iter().find(|tab| tab.id == active) else { return };
         let full: Vec<f32> = tab.panels.iter().map(|p| panel_width(ui, p)).collect();
         let collapsed: Vec<f32> = tab.panels.iter().map(|p| collapsed_width(ui, p)).collect();
-        let keep: Vec<bool> = tab.panels.iter().map(has_lists).collect();
-        let expanded = fit_keeping(&full, &collapsed, body.width() - 12.0, &keep);
+        let expanded = fit(&full, &collapsed, body.width() - 12.0);
         let mut x = body.left() + 6.0;
         for (i, panel) in tab.panels.iter().enumerate() {
             let open = expanded.get(i).copied().unwrap_or(true);
@@ -1288,18 +1271,6 @@ mod tests {
         assert_eq!(fit(&full, &collapsed, 250.0), vec![true, true, false]);
         assert_eq!(fit(&full, &collapsed, 190.0), vec![true, false, false]);
         assert_eq!(fit(&full, &collapsed, 10.0), vec![false, false, false]);
-    }
-
-    /// A panel with lists (colour, layer) stays open while panels to its right and left can still
-    /// collapse: its lists have no place in a collapsed panel's menu.
-    #[test]
-    fn panels_with_lists_collapse_last() {
-        let full = [100.0, 100.0, 100.0];
-        let collapsed = [40.0, 40.0, 40.0];
-        let keep = [false, true, false];
-        assert_eq!(fit_keeping(&full, &collapsed, 250.0, &keep), vec![true, true, false]);
-        assert_eq!(fit_keeping(&full, &collapsed, 190.0, &keep), vec![false, true, false]);
-        assert_eq!(fit_keeping(&full, &collapsed, 10.0, &keep), vec![false, false, false]);
     }
 
     #[test]

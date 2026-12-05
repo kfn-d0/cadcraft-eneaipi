@@ -264,8 +264,49 @@ fn clicking_a_hot_grip_leaves_hidden_objects_out_of_the_stretch() {
     app.canvas.hot_grips = vec![(shown, 0), (hidden, 0)];
     app.run("hideobjects", serde_json::json!({ "handles": [hidden.hex()] })).unwrap();
     app.session.set_selection(vec![shown, hidden]);
-    click_grip(&mut app, (shown, 0), false);
+    click_grip(&mut app, (shown, 0), false, false);
     assert_eq!(app.canvas.hot_grips, vec![(shown, 0)], "the hidden object's grip must leave the hot set");
+}
+
+/// Resting opens the ordinary grip menu; Ctrl-click enters its first option.
+#[test]
+fn grip_hover_and_ctrl_click_use_the_multifunctional_options() {
+    let mut app = CadApp::new(cadcraft_engine::Session::new(), crate::Services::default());
+    app.run("line", serde_json::json!({ "points": [[0, 0], [100, 0]] })).unwrap();
+    let h = app.session.doc().unwrap().model.handles()[0];
+    app.session.set_selection(vec![h]);
+    let ctx = egui::Context::default();
+    crate::framework::install_headless(&ctx);
+    let frame = |app: &mut CadApp, time, events| {
+        let raw =
+            egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))), time: Some(time), events, ..Default::default() };
+        let mut out = ctx.run_ui(raw, |ui| show(app, ui));
+        out.textures_delta.clear();
+    };
+    frame(&mut app, 0.0, vec![]);
+    let at = app.canvas.xf.unwrap().to_screen(Vec2::ZERO);
+    frame(&mut app, 1.0, vec![egui::Event::PointerMoved(at)]);
+    frame(&mut app, 1.1, vec![]);
+    assert!(app.canvas.grip_menu.is_none());
+    frame(&mut app, 1.45, vec![]);
+    assert_eq!(app.canvas.grip_menu, Some((h, 0)));
+    frame(&mut app, 1.5, vec![egui::Event::PointerMoved(at + vec2(-50.0, 0.0))]);
+    assert!(app.canvas.grip_menu.is_none());
+    let ctrl = egui::Modifiers::CTRL;
+    let click = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: ctrl };
+    frame(&mut app, 2.0, vec![egui::Event::ModifiersChanged(ctrl), egui::Event::PointerMoved(at), click(true)]);
+    frame(&mut app, 2.1, vec![click(false)]);
+    assert_eq!(app.session.running.as_ref().unwrap().id, "grip");
+    assert!(app.session.current_prompt().unwrap().message.contains("length"));
+    app.session.cancel();
+    // Shift takes precedence; the next Ctrl-click wraps from Lengthen back to Stretch.
+    click_grip(&mut app, (h, 0), true, true);
+    assert!(app.session.running.is_none());
+    assert!(app.canvas.hot_grips.is_empty());
+    click_grip(&mut app, (h, 0), true, false);
+    assert_eq!(app.canvas.hot_grips, vec![(h, 0)]);
+    click_grip(&mut app, (h, 0), false, true);
+    assert!(!app.session.current_prompt().unwrap().message.contains("length"));
 }
 
 /// Verifies that command object-selection prompts draw only the pickbox square while idle and
@@ -367,7 +408,7 @@ fn clicking_a_hot_grip_leaves_out_objects_the_viewport_does_not_draw() {
         app.session.execute("mspace", &serde_json::json!({ "handle": viewport })).unwrap();
         app.session.set_selection(vec![shown, hidden]);
         app.canvas.hot_grips = vec![(shown, 0), (hidden, 0)];
-        click_grip(&mut app, (shown, 0), false);
+        click_grip(&mut app, (shown, 0), false, false);
         assert_eq!(app.canvas.hot_grips, hot);
         app.session.cancel();
     }
@@ -375,7 +416,7 @@ fn clicking_a_hot_grip_leaves_out_objects_the_viewport_does_not_draw() {
     app.session.set_selection(vec![shown, hidden]);
     app.canvas.hot_grips = vec![(shown, 0), (hidden, 0)];
     app.session.execute("vplayer", &serde_json::json!({ "handles": [b], "freeze": ["Hidden"] })).unwrap();
-    click_grip(&mut app, (shown, 0), false);
+    click_grip(&mut app, (shown, 0), false, false);
     assert_eq!(app.canvas.hot_grips, vec![(shown, 0)], "the grip of the line the viewport no longer draws must leave the hot set");
 }
 

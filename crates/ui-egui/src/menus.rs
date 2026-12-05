@@ -837,24 +837,29 @@ pub(crate) fn shortcut_label(s: &str, mac: bool) -> String {
     format!("{shift}{cmd}{}", s.replace("Cmd+", "").replace("Shift+", ""))
 }
 
-pub(crate) fn entry_ui(ui: &mut egui::Ui, e: &Entry, clicked: &mut Option<String>) {
+/// One menu entry; returns its widget's id.
+pub(crate) fn entry_ui(ui: &mut egui::Ui, e: &Entry, clicked: &mut Option<String>) -> egui::Id {
     match e {
         Entry::Item { label, id, shortcut, enabled } => {
             let mut b = egui::Button::new(crate::i18n::t(label));
             if let Some(s) = shortcut {
                 b = b.shortcut_text(shortcut_label(s, ui.ctx().os().is_mac()));
             }
-            if ui.add_enabled(*enabled, b).clicked() {
+            let item = ui.add_enabled(*enabled, b);
+            if item.clicked() {
                 *clicked = Some(id.clone());
                 ui.close();
             }
+            item.id
         }
         Entry::Sub { label, children } => {
             ui.menu_button(crate::i18n::menu(label), |ui| {
                 for c in children {
                     entry_ui(ui, c, clicked);
                 }
-            });
+            })
+            .response
+            .id
         }
     }
 }

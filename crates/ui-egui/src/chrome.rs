@@ -537,6 +537,14 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 continue;
             }
             let w = g.size().x + 26.0;
+            // The Model tab is never renamed, so the "+" after it is not skipped here.
+            if i > 0 && crate::layout_tabs::renaming(app, name) {
+                let w = w.max(crate::layout_tabs::FIELD_WIDTH);
+                let field = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, r.height() - 6.0));
+                crate::layout_tabs::rename_field(app, ui, field);
+                x += w + 2.0;
+                continue;
+            }
             let tr = Rect::from_min_size(pos2(x, r.top() + 1.0), vec2(w, r.height() - 2.0)).intersect(clip);
             let active = active_tab == Some(i);
             let resp = ui.interact(tr, ui.scope_id().with(("lt", i)), Sense::click());
@@ -551,7 +559,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             if resp.clicked() {
                 switch = Some(name.clone());
             }
-            crate::shortcut_menus::attach(app, &resp, |app| crate::shortcut_menus::layout_tab_entries(app, name));
+            crate::layout_tabs::tab(app, &resp, name, i == 0);
             x += w + 2.0;
             if i == 0 {
                 let pr = Rect::from_min_size(pos2(x, r.top() + 5.0), vec2(16.0, 16.0));
@@ -611,7 +619,16 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 let rect = Rect::from_min_max(pos2(left, r.top()), pos2(coord_right, r.bottom()));
                 let text_x = if message.is_some() { left } else { coord_right - galley.size().x };
                 p.with_clip_rect(rect).galley(pos2(text_x, r.center().y - galley.size().y / 2.0), galley, color);
-                ui.interact(rect, ui.scope_id().with("status_readout"), Sense::hover()).on_hover_text(text);
+                let shown = ui.interact(rect, ui.scope_id().with("status_readout"), Sense::hover());
+                // A layout tab change is announced: the focus is elsewhere.
+                if app.layout_tabs.announced.as_ref() == Some(&text) {
+                    ui.ctx().accesskit_node_builder(shown.id, |node| {
+                        node.set_role(egui::accesskit::Role::Status);
+                        node.set_label(text.as_str());
+                        node.set_live(egui::accesskit::Live::Polite);
+                    });
+                }
+                shown.on_hover_text(text);
             }
         }
         draw_status_toggles(app, ui, &p, t, &toggles, (r, rx, size));

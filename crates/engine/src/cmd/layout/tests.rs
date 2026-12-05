@@ -81,6 +81,31 @@ fn rename_copy_delete() {
 }
 
 #[test]
+fn move_and_copy_place_a_layout_before_another() {
+    let mut s = session_with_model();
+    let order = |s: &mut Session| -> Vec<String> {
+        let l = s.execute("layout.list", &json!({})).unwrap();
+        l.as_array().unwrap().iter().filter_map(|l| l["name"].as_str().map(str::to_string)).collect()
+    };
+    s.execute("layout", &json!({"option": "move", "name": "layout2", "before": "LAYOUT1"})).unwrap();
+    assert_eq!(order(&mut s), ["Layout2", "Layout1"]);
+    s.undo().unwrap();
+    assert_eq!(order(&mut s), ["Layout1", "Layout2"]);
+    // Before itself changes nothing; without `before` it goes to the end.
+    s.execute("layout", &json!({"option": "move", "name": "Layout1", "before": "Layout1"})).unwrap();
+    assert_eq!(order(&mut s), ["Layout1", "Layout2"]);
+    s.execute("layout", &json!({"option": "move", "name": "Layout1"})).unwrap();
+    assert_eq!(order(&mut s), ["Layout2", "Layout1"]);
+    s.execute("layout.copy", &json!({"from": "Layout2", "to": "A", "before": "Layout1"})).unwrap();
+    assert_eq!(order(&mut s), ["Layout2", "A", "Layout1"]);
+    // An unknown `before` is refused before anything changes.
+    assert!(s.execute("layout.copy", &json!({"from": "A", "before": "nope"})).is_err());
+    assert!(s.execute("layout", &json!({"option": "move", "name": "A", "before": "Model"})).is_err());
+    assert!(s.execute("layout", &json!({"option": "move", "name": "A", "before": 3})).is_err());
+    assert_eq!(order(&mut s), ["Layout2", "A", "Layout1"]);
+}
+
+#[test]
 fn new_layout_from_the_menu_asks_for_a_name() {
     let mut s = session_with_model();
     s.start("layout.new").unwrap();

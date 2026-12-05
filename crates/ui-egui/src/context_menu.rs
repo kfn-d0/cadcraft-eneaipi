@@ -376,16 +376,20 @@ pub fn choose_snap(app: &mut CadApp, id: &str) {
     }
 }
 
-/// Lay out menu groups, separated by lines; the chosen item's id lands in `clicked`.
-pub fn groups_ui(ui: &mut egui::Ui, groups: &[Vec<Entry>], clicked: &mut Option<String>) {
+/// Lay out menu groups, separated by lines; the chosen item's id lands in `clicked`. Returns the
+/// first item's widget, for a menu opened by keyboard to focus.
+pub fn groups_ui(ui: &mut egui::Ui, groups: &[Vec<Entry>], clicked: &mut Option<String>) -> Option<egui::Id> {
+    let mut first = None;
     for (i, group) in groups.iter().enumerate() {
         if i > 0 {
             ui.separator();
         }
         for e in group {
-            entry_ui(ui, e, clicked);
+            let id = entry_ui(ui, e, clicked);
+            first.get_or_insert(id);
         }
     }
+    first
 }
 
 /// A right-click menu of the drawing. Only real clicks open and close it: with the drawing focused, egui makes Enter and

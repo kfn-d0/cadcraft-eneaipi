@@ -23,6 +23,7 @@ mod hidden_command_line;
 mod insert_attrib_dialog;
 mod instant_modals;
 mod keyboard_zoom;
+mod layout_tabs;
 mod lisp_files;
 mod measure_distance_snapping;
 mod measure_dropdown;

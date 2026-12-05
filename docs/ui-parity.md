@@ -201,8 +201,8 @@ dimensions are edited).
   Clipboard ▸, Isolate ▸, the selection's editing commands, Draw Order ▸, Group, the selected
   object type's edit commands, Select Similar, Deselect All, Undo/Redo, Pan/Zoom; #325, #512).
   The command line, drawing tabs, layout tabs, Layers palette rows and the Properties palette
-  have menus too (#512). Still missing: in-place layout tab rename, Move or Copy, Select All
-  Layouts.
+  have menus too (#512). Layout tabs rename in place (double-click or F2), their menu has Move or
+  Copy and opens with Shift+F10. Still missing: Select All Layouts, the menu key.
 
 ## Revision history
 

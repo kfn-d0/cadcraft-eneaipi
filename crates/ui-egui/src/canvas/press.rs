@@ -11,10 +11,15 @@
 //! The timer starts on leaving the tolerance, not on the press: pressing, holding still and then
 //! moving and letting go quickly is still a click, as in AutoCAD.
 //!
+//! A press that can become a lasso ([`super::lasso`]) also keeps the pointer's path. A lasso ends
+//! near where it began, so coming back there does not make it a click: [`Press::held_long`] counts
+//! from the first time the pointer left.
+//!
 //! A press on a grip with no command running ([`Press::on_grip`]) is the exception: the grip is
 //! clicked when the button comes up within [`TOLERANCE`] of the press, however long it was held
 //! (#2813), and a drag from it does nothing.
 
+use cadcraft_geom::Vec2;
 use egui::{Modifiers, Pos2};
 
 /// How far (points) the pointer may wander from the press before the timer starts.
@@ -25,7 +30,7 @@ const WINDOW_TOLERANCE: f32 = 12.0;
 pub(crate) const DRAG_DELAY: f64 = 0.25;
 
 /// A primary-button press being held.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Press {
     origin: Pos2,
     /// When the pointer went outside the press tolerance (seconds).
@@ -35,16 +40,21 @@ pub(crate) struct Press {
     /// The press went down on a grip with no command running, with these modifiers: it is a click
     /// on the grip if the button comes up near it ([`Self::grip_click`]).
     on_grip: Option<Modifiers>,
+    /// When the pointer first went outside the tolerance; coming back does not reset it.
+    first_left_at: Option<f64>,
+    /// The pointer's path (world points) for a lasso; empty when this press cannot become one
+    /// (it opened no window, or PICKDRAG is off).
+    pub(crate) path: Vec<Vec2>,
 }
 
 impl Press {
     pub(crate) fn new(origin: Pos2, opened_window: bool) -> Self {
-        Self { origin, left_at: None, opened_window, on_grip: None }
+        Self { origin, left_at: None, opened_window, on_grip: None, first_left_at: None, path: Vec::new() }
     }
 
     /// A press on a grip with no command running, acted on when the button comes up.
     pub(crate) fn on_grip(origin: Pos2, modifiers: Modifiers) -> Self {
-        Self { origin, left_at: None, opened_window: false, on_grip: Some(modifiers) }
+        Self { on_grip: Some(modifiers), ..Self::new(origin, false) }
     }
 
     /// For a press on a grip ([`Self::on_grip`]) whose button came up at `pos`: `Some` (where it
@@ -65,6 +75,7 @@ impl Press {
         let tolerance = if self.opened_window { WINDOW_TOLERANCE } else { TOLERANCE };
         if pos.distance(self.origin) > tolerance {
             self.left_at.get_or_insert(now);
+            self.first_left_at.get_or_insert(now);
         } else if self.opened_window {
             self.left_at = None;
         }
@@ -73,7 +84,18 @@ impl Press {
     /// Whether the button coming up at `pos` at time `now` ends a drag rather than a click.
     pub(crate) fn released_as_drag(&mut self, pos: Pos2, now: f64) -> bool {
         self.moved(pos, now);
+        self.is_drag(now)
+    }
+
+    /// Whether the button still being down at `now` already makes this a drag.
+    pub(crate) fn is_drag(&self, now: f64) -> bool {
         self.left_at.is_some_and(|t| now - t >= DRAG_DELAY)
+    }
+
+    /// Whether [`DRAG_DELAY`] has passed since the pointer first left the press, wherever it is
+    /// now: what makes a lasso path a drag.
+    pub(crate) fn held_long(&self, now: f64) -> bool {
+        self.first_left_at.is_some_and(|t| now - t >= DRAG_DELAY)
     }
 }
 

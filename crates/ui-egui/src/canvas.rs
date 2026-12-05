@@ -19,6 +19,7 @@ mod draw;
 mod dyn_boxes;
 mod grid;
 mod grips;
+mod lasso;
 mod list;
 mod pick;
 mod press;
@@ -824,7 +825,8 @@ struct PressContext {
 /// (#1001, #815): each press among this frame's events places its point, picks its object or sets a
 /// selection window's corner at once. What the pointer does while the button is held only decides
 /// whether the press becomes a drag ([`press`]): a drag closes the window its press opened where
-/// the button comes up; after a click the window waits for the next press. A press on a grip
+/// the button comes up, or selects with the lasso when its path is one ([`lasso`]); after a click
+/// the window waits for the next press. A press on a grip
 /// (idle) clicks the grip when the button comes up near it, however long it was held (#2813).
 /// Presses while ZOOM Realtime runs are left to the clicks in [`show`]. Returns whether a press
 /// handled here was released this frame (its click must not count again).
@@ -855,7 +857,12 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 }
                 if press_takes(app, &xf, pos) {
                     let opened = press_at(app, &xf, ui.ctx(), pos, m);
-                    app.canvas.press = Some(press::Press::new(pos, opened));
+                    let mut held = press::Press::new(pos, opened);
+                    // The window this press opened may turn into a lasso (PICKDRAG on).
+                    if opened && app.session.settings.pickdrag {
+                        lasso::push(&mut held.path, xf.to_world(pos), &xf);
+                    }
+                    app.canvas.press = Some(held);
                 } else if !app.session.realtime_zoom_active() && !app.session.realtime_pan_active() {
                     // A grip with no command running: clicked when the button comes up. egui
                     // calls a press held longer than 0.8 s a drag, and a slow drawing's frames
@@ -866,6 +873,9 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
             press::Step::Move(pos) => {
                 if let Some(p) = &mut app.canvas.press {
                     p.moved(pos, now);
+                    if !p.path.is_empty() {
+                        lasso::push(&mut p.path, xf.to_world(pos), &xf);
+                    }
                 }
             }
             press::Step::Up(pos) => {
@@ -882,9 +892,21 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                     continue;
                 }
                 // PICKDRAG off: a window takes two clicks, a drag doesn't close it (#1032).
-                if app.session.settings.pickdrag && p.released_as_drag(pos, now) && p.opened_window && app.session.pending_window.is_some() {
+                if app.session.settings.pickdrag && p.opened_window && app.session.pending_window.is_some() {
                     let end = xf.to_world(pos);
-                    let done = if app.session.prompting() { app.session.input(Input::Point(end)) } else { app.session.idle_click(end, mods.shift) };
+                    let dragged = p.released_as_drag(pos, now);
+                    if !p.path.is_empty() {
+                        lasso::push(&mut p.path, end, &xf);
+                    }
+                    let done = if p.held_long(now) && lasso::is_lasso(&p.path, &xf) {
+                        app.session.lasso_select(&p.path, lasso::is_crossing(&p.path, &xf), mods.shift)
+                    } else if !dragged {
+                        Ok(())
+                    } else if app.session.prompting() {
+                        app.session.input(Input::Point(end))
+                    } else {
+                        app.session.idle_click(end, mods.shift)
+                    };
                     if let Err(e) = done {
                         app.session.echo(e.to_string());
                     }
@@ -892,9 +914,14 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
             }
         }
     }
-    if !primary_down {
-        // The button came up where we didn't see it (outside the window, say).
-        app.canvas.press = None;
+    // The button came up where we didn't see it (outside the window, say). A lasso under way goes
+    // with it, rather than leaving a rectangle from its first point.
+    if !primary_down
+        && let Some(p) = app.canvas.press.take()
+        && p.held_long(now)
+        && lasso::is_lasso(&p.path, &xf)
+    {
+        app.session.pending_window = None;
     }
     click_used
 }
@@ -1371,21 +1398,28 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             draw_list(painter, &xf, &list, bg, false);
         }
     }
-    // Pending selection window.
-    if let (Some(pw), Some(c)) = (app.session.pending_window, raw_world) {
-        // The world box it selects (turned in a twisted view).
-        let corners = [pw.corner, Vec2::new(c.x, pw.corner.y), c, Vec2::new(pw.corner.x, c.y)].map(|q| xf.to_screen(q));
-        let crossing = app.session.window_is_crossing(pw.corner, c);
-        if let Some(fill) = selection_area_fill(&app.session.settings, crossing) {
-            painter.add(Shape::convex_polygon(corners.to_vec(), fill, Stroke::NONE));
-        }
-        let st = Stroke::new(1.0, if crossing { t.crossing_stroke } else { t.window_stroke });
-        if crossing {
-            painter.extend(dashed_polygon(painter.clip_rect(), &corners, st, 5.0, 3.0));
-        } else {
-            let mut pts = corners.to_vec();
-            pts.push(corners[0]);
-            painter.add(Shape::line(pts, st));
+    // Pending selection window: the lasso being dragged, else the rectangle. A drag whose path is
+    // no lasso shows the rectangle it will select with.
+    if let Some(pw) = app.session.pending_window {
+        let now = ui.input(|i| i.time);
+        let held = app.canvas.press.as_ref().filter(|p| !p.path.is_empty() && (lasso::is_lasso(&p.path, &xf) || !p.is_drag(now)));
+        if let Some(p) = held {
+            lasso::draw(painter, &xf, &p.path, &app.session.settings, &t);
+        } else if let Some(c) = raw_world {
+            // The world box it selects (turned in a twisted view).
+            let corners = [pw.corner, Vec2::new(c.x, pw.corner.y), c, Vec2::new(pw.corner.x, c.y)].map(|q| xf.to_screen(q));
+            let crossing = app.session.window_is_crossing(pw.corner, c);
+            if let Some(fill) = selection_area_fill(&app.session.settings, crossing) {
+                painter.add(Shape::convex_polygon(corners.to_vec(), fill, Stroke::NONE));
+            }
+            let st = Stroke::new(1.0, if crossing { t.crossing_stroke } else { t.window_stroke });
+            if crossing {
+                painter.extend(dashed_polygon(painter.clip_rect(), &corners, st, 5.0, 3.0));
+            } else {
+                let mut pts = corners.to_vec();
+                pts.push(corners[0]);
+                painter.add(Shape::line(pts, st));
+            }
         }
     }
     paint_pointer_overlay(

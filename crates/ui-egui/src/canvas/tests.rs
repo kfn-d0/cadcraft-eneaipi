@@ -643,7 +643,6 @@ mod lasso {
 
     fn drag_with(h: &mut Harness<'_, CadApp>, path: &[(f64, f64)], modifiers: Modifiers) {
         let (first, last) = (screen(h, path[0]), screen(h, path[path.len() - 1]));
-        h.input_mut().modifiers = modifiers;
         button(h, first, true, modifiers);
         trace(h, path);
         button(h, last, false, modifiers);

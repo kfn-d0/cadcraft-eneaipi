@@ -64,6 +64,7 @@ pub mod i18n;
 pub mod icons;
 pub mod keys;
 pub mod layers;
+mod layout_tabs;
 pub mod managers;
 pub mod menus;
 pub mod modal;
@@ -419,6 +420,8 @@ pub struct CadApp {
     pub bedit: bedit::State,
     /// The Write Block dialog ([`wblock`]).
     pub wblock: wblock::State,
+    /// Layout tab rename, keyboard menu and Move or Copy ([`layout_tabs`]).
+    layout_tabs: layout_tabs::State,
     /// A file dialog shown with [`Services::start_pick`]: its answer, and what to do with it.
     pending_pick: Option<PendingPick>,
     /// The startup update check and its prompt (desktop; [`updates_ui`]).
@@ -489,6 +492,7 @@ impl CadApp {
             attedit: attedit::State::default(),
             bedit: bedit::State::default(),
             wblock: wblock::State::default(),
+            layout_tabs: layout_tabs::State::default(),
             #[cfg(not(target_arch = "wasm32"))]
             updates_rt: updates_ui::Runtime::default(),
             pending_pick: None,
@@ -1275,6 +1279,7 @@ impl CadApp {
         updates_ui::show(self, ui.ctx());
         dialogs::show(self, ui.ctx());
         palettes::patterns::prompt_picker(self, ui.ctx());
+        layout_tabs::dialog(self, ui.ctx());
         closing::prompt(self, ui.ctx());
         save_loss::prompt(self, ui.ctx());
         autosave::show(self, ui.ctx());

@@ -277,8 +277,7 @@ pub(crate) fn dialog(app: &mut CadApp, ctx: &egui::Context) {
     match result {
         Ok(v) => {
             let name = v.get("name").and_then(serde_json::Value::as_str).unwrap_or(&d.from).to_string();
-            let message =
-                if d.copy { crate::tf!("Layout copied as {name}", name = name) } else { crate::tf!("Layout {name} moved", name = name) };
+            let message = if d.copy { crate::tf!("Layout copied as {name}", name = name) } else { crate::tf!("Layout {name} moved", name = name) };
             announce(app, message);
         }
         Err(e) => {

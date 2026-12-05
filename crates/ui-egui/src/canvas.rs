@@ -18,6 +18,7 @@ mod cycle;
 mod draw;
 mod dyn_boxes;
 mod grid;
+mod grip_hover;
 mod grips;
 mod list;
 mod pick;
@@ -174,8 +175,12 @@ pub struct CanvasState {
     pub grip_dyn: crate::grip_dyn::GripDyn,
     /// A GRIP edit was running last frame (its grips go cold when it ends).
     grip_editing: bool,
-    /// The grip whose menu (Stretch, Add Vertex, Lengthen…) a right-click opened.
+    /// The grip whose menu (Stretch, Add Vertex, Lengthen…) is open.
     pub(crate) grip_menu: Option<(Handle, usize)>,
+    grip_hover: grip_hover::GripHover,
+    grip_menu_rect: Option<Rect>,
+    grip_hover_key: Option<(u64, u64, Vec2, f64, f64, Rect)>,
+    grip_choice: Option<(u64, (Handle, usize), Option<cadcraft_engine::grips::GripAction>)>,
     /// Dynamic block grips of the selection (cached), the one being dragged, and the list grip
     /// whose choices are open (and whether it opened this frame).
     pub(crate) dyn_grips: crate::dyngrips::Cache,
@@ -876,7 +881,7 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                         if let Some(g) = crate::dyngrips::at(app, &xf, Some(at)) {
                             crate::dyngrips::click(app, g);
                         } else if let Some(g) = grip_at(app, &xf, Some(at)) {
-                            click_grip(app, g, m.shift);
+                            click_grip(app, g, m.shift, m.ctrl);
                         }
                     }
                     continue;
@@ -1087,7 +1092,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         } else if let Some(g) = crate::dyngrips::at(app, &xf, hover_pos) {
             crate::dyngrips::click(app, g);
         } else if let Some(g) = grip_at(app, &xf, hover_pos) {
-            click_grip(app, g, mods.shift);
+            click_grip(app, g, mods.shift, mods.ctrl);
         } else if let Err(e) = app.session.idle_click(raw_world.unwrap_or(p), mods.shift) {
             app.session.echo(e.to_string());
         }
@@ -1097,12 +1102,18 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // command menu or the shortcut menu (Repeat, Clipboard, …). Shift/Ctrl+right-click opens the
     // object snap menu.
     let idle = !app.session.prompting();
+    grips::update_grip_hover(app, &resp, &xf, hover_pos.filter(|_| inside), hover_pos);
     if inside && pressed_secondary {
         app.canvas.snap_menu = mods.shift || mods.ctrl;
     }
     // Right-click on a grip with options (polyline vertex, line end…) opens the grip menu.
     if inside && pressed_secondary && idle && !app.canvas.snap_menu {
-        app.canvas.grip_menu = grip_at(app, &xf, hover_pos).filter(|g| !grip_options(app, *g).is_empty());
+        app.canvas.grip_hover = Default::default();
+        app.canvas.grip_menu = if crate::dyngrips::at(app, &xf, hover_pos).is_none() {
+            grip_at(app, &xf, hover_pos).filter(|g| !grip_options(app, *g).is_empty())
+        } else {
+            None
+        };
     }
     let enter = crate::context_menu::in_command(app, ui, inside, pressed_secondary);
     if enter {

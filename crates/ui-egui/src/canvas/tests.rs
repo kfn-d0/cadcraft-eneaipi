@@ -278,12 +278,8 @@ fn grip_hover_and_ctrl_click_use_the_multifunctional_options() {
     let ctx = egui::Context::default();
     crate::framework::install_headless(&ctx);
     let frame = |app: &mut CadApp, time, events| {
-        let raw = egui::RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))),
-            time: Some(time),
-            events,
-            ..Default::default()
-        };
+        let raw =
+            egui::RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0))), time: Some(time), events, ..Default::default() };
         let mut out = ctx.run_ui(raw, |ui| show(app, ui));
         out.textures_delta.clear();
     };

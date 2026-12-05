@@ -29,18 +29,11 @@ impl Session {
     /// replaces the selection and Shift adds (Shift+pick on a selected object removes it).
     pub fn idle_click(&mut self, p: Vec2, shift: bool) -> Result<()> {
         let space = self.space();
-        let pickadd = self.settings.pickadd;
         if let Some(pw) = self.pending_window.take() {
             let crossing = self.window_is_crossing(pw.corner, p);
             let hs = select::select_window_in(self.doc()?, &space, self.viewport_frozen(), Bounds2::new(pw.corner, p), crossing);
             let hs = cmd::groups::expand(self, hs);
-            let mut sel = if pickadd || shift { self.stored_selection() } else { Vec::new() };
-            if shift && pickadd {
-                sel.retain(|h| !hs.contains(h));
-            } else {
-                sel.extend(hs);
-            }
-            self.set_selection(sel);
+            self.idle_area(hs, shift);
             return Ok(());
         }
         let ap = self.pixel_size() * self.settings.pickbox.max(1.0) * 1.5;
@@ -49,6 +42,36 @@ impl Session {
             None => self.pending_window = Some(PendingWindow { corner: p, during_command: false }),
         }
         Ok(())
+    }
+
+    /// Close the open selection window as a lasso: the polygon `poly` selects what is inside it,
+    /// and what it crosses too when `crossing`. The objects go to the command at "Select
+    /// objects", else into the selection (Shift as for [`Self::idle_click`]). Nothing happens
+    /// with no window open.
+    pub fn lasso_select(&mut self, poly: &[Vec2], crossing: bool, shift: bool) -> Result<()> {
+        if self.pending_window.take().is_none() {
+            return Ok(());
+        }
+        let hs = select::select_polygon_in(self.doc()?, &self.space(), self.viewport_frozen(), poly, crossing);
+        let hs = cmd::groups::expand(self, hs);
+        if self.running.is_some() {
+            return self.input(Input::Pick(hs));
+        }
+        self.idle_area(hs, shift);
+        Ok(())
+    }
+
+    /// An idle window or lasso that took `hs`, with [`Self::idle_click`]'s PICKADD and Shift
+    /// rules.
+    fn idle_area(&mut self, hs: Vec<Handle>, shift: bool) {
+        let pickadd = self.settings.pickadd;
+        let mut sel = if pickadd || shift { self.stored_selection() } else { Vec::new() };
+        if shift && pickadd {
+            sel.retain(|h| !hs.contains(h));
+        } else {
+            sel.extend(hs);
+        }
+        self.set_selection(sel);
     }
 
     /// An idle click that picked `h`, with [`Self::idle_click`]'s PICKADD and Shift rules.

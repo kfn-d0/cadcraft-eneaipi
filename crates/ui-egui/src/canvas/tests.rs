@@ -578,3 +578,155 @@ fn a_fence_point_taken_back_with_undo_updates_the_highlight_at_once() {
     painted_text(&mut app, &ctx, below);
     assert!(app.canvas.hover_part.list.as_ref().is_none_or(|l| l.prims.is_empty()), "nothing is crossed");
 }
+
+/// Lasso selection: a press-drag along a freehand pointer path.
+mod lasso {
+    use super::*;
+    use egui::{Event, Modifiers, PointerButton};
+    use egui_kittest::Harness;
+
+    /// An app with two horizontal lines, from (10, 20) to (30, 20) and from (40, 20) to (90, 20).
+    /// [`LOOP`] encloses the first and only crosses the second.
+    fn harness() -> (Harness<'static, CadApp>, Handle, Handle) {
+        let mut session = cadcraft_engine::Session::new();
+        session.execute("view.set", &serde_json::json!({"center": [50, 50], "height": 120})).unwrap();
+        session.settings.osmode = 0;
+        for points in [[[10, 20], [30, 20]], [[40, 20], [90, 20]]] {
+            session.execute("line", &serde_json::json!({ "points": points })).unwrap();
+        }
+        let handles = session.doc().unwrap().model.handles();
+        let mut app = CadApp::new(session, crate::Services::default());
+        app.canvas.zoom_pending = false;
+        let mut h = Harness::builder()
+            .with_context_setup(crate::framework::install_headless)
+            .with_size(vec2(1600.0, 1000.0))
+            .with_step_dt(1.0 / 60.0)
+            .build_ui_state(
+                |ui, app: &mut CadApp| {
+                    app.logic(ui.ctx());
+                    app.ui(ui);
+                },
+                app,
+            );
+        h.run_steps(5);
+        (h, handles[0], handles[1])
+    }
+
+    /// Counterclockwise as seen (world Y is up): from below left of the first line, around it and
+    /// across the left part of the second, ending back near the start.
+    const LOOP: [(f64, f64); 6] = [(5.0, 10.0), (50.0, 10.0), (50.0, 30.0), (25.0, 35.0), (5.0, 30.0), (5.0, 11.0)];
+
+    fn clockwise() -> Vec<(f64, f64)> {
+        LOOP.iter().rev().copied().collect()
+    }
+
+    fn screen(h: &Harness<'_, CadApp>, p: (f64, f64)) -> Pos2 {
+        h.state().canvas.xf.unwrap().to_screen(Vec2::new(p.0, p.1))
+    }
+
+    fn button(h: &mut Harness<'_, CadApp>, pos: Pos2, pressed: bool, modifiers: Modifiers) {
+        h.event(Event::PointerMoved(pos));
+        h.event(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers });
+        h.run_steps(1);
+    }
+
+    /// Move through `path`, eight frames a leg.
+    fn trace(h: &mut Harness<'_, CadApp>, path: &[(f64, f64)]) {
+        for leg in path.windows(2) {
+            let (a, b) = (screen(h, leg[0]), screen(h, leg[1]));
+            for i in 1..=8 {
+                h.event(Event::PointerMoved(a + (b - a) * (i as f32 / 8.0)));
+                h.run_steps(1);
+            }
+        }
+    }
+
+    fn drag_with(h: &mut Harness<'_, CadApp>, path: &[(f64, f64)], modifiers: Modifiers) {
+        let (first, last) = (screen(h, path[0]), screen(h, path[path.len() - 1]));
+        h.input_mut().modifiers = modifiers;
+        button(h, first, true, modifiers);
+        trace(h, path);
+        button(h, last, false, modifiers);
+        h.run_steps(2);
+    }
+
+    fn drag(h: &mut Harness<'_, CadApp>, path: &[(f64, f64)]) {
+        drag_with(h, path, Modifiers::NONE);
+    }
+
+    #[test]
+    fn a_clockwise_lasso_takes_only_what_is_entirely_inside() {
+        let (mut h, inside, _) = harness();
+        drag(&mut h, &clockwise());
+        assert_eq!(h.state().session.selection(), vec![inside]);
+        assert!(h.state().session.pending_window.is_none());
+    }
+
+    #[test]
+    fn a_counterclockwise_lasso_also_takes_what_it_crosses() {
+        let (mut h, inside, crossed) = harness();
+        drag(&mut h, &LOOP);
+        assert_eq!(h.state().session.selection(), vec![inside, crossed]);
+        assert!(h.state().session.pending_window.is_none());
+    }
+
+    /// The rectangle from the press to the release holds the first line. The clockwise path's
+    /// closing edge crosses that line, so the lasso (a window) does not.
+    #[test]
+    fn a_press_drag_selects_by_its_path_not_by_a_rectangle() {
+        let (mut h, _, _) = harness();
+        drag(&mut h, &[(5.0, 10.0), (5.0, 40.0), (60.0, 40.0), (60.0, 5.0), (35.0, 5.0), (35.0, 30.0)]);
+        assert!(h.state().session.selection().is_empty(), "{:?}", h.state().session.selection());
+        assert!(h.state().session.pending_window.is_none());
+    }
+
+    #[test]
+    fn a_click_click_window_is_still_a_rectangle() {
+        let (mut h, inside, _) = harness();
+        let (a, b) = (screen(&h, (5.0, 10.0)), screen(&h, (35.0, 30.0)));
+        button(&mut h, a, true, Modifiers::NONE);
+        button(&mut h, a, false, Modifiers::NONE);
+        // Wandering with the button up is no lasso.
+        trace(&mut h, &[(5.0, 10.0), (60.0, 5.0), (60.0, 40.0), (35.0, 30.0)]);
+        h.run_steps(30);
+        button(&mut h, b, true, Modifiers::NONE);
+        button(&mut h, b, false, Modifiers::NONE);
+        assert_eq!(h.state().session.selection(), vec![inside]);
+        assert!(h.state().session.pending_window.is_none());
+    }
+
+    #[test]
+    fn a_lasso_picks_at_select_objects() {
+        let (mut h, inside, crossed) = harness();
+        h.state_mut().start("erase");
+        h.run_steps(2);
+        drag(&mut h, &clockwise());
+        h.state_mut().session.input(Input::Enter).unwrap();
+        let d = h.state().session.doc().unwrap();
+        assert!(d.entity(inside).is_none() && d.entity(crossed).is_some());
+    }
+
+    #[test]
+    fn a_shift_lasso_removes_from_the_selection() {
+        let (mut h, inside, crossed) = harness();
+        h.state_mut().session.set_selection(vec![inside, crossed]);
+        h.run_steps(2);
+        drag_with(&mut h, &clockwise(), Modifiers::SHIFT);
+        assert_eq!(h.state().session.selection(), vec![crossed]);
+    }
+
+    #[test]
+    fn escape_during_a_lasso_selects_nothing() {
+        let (mut h, _, _) = harness();
+        let first = screen(&h, LOOP[0]);
+        button(&mut h, first, true, Modifiers::NONE);
+        trace(&mut h, &LOOP[..4]);
+        h.key_press(egui::Key::Escape);
+        h.run_steps(2);
+        trace(&mut h, &LOOP[3..]);
+        button(&mut h, first, false, Modifiers::NONE);
+        h.run_steps(2);
+        assert!(h.state().session.selection().is_empty());
+        assert!(h.state().session.pending_window.is_none());
+    }
+}

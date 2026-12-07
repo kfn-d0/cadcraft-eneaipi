@@ -587,13 +587,13 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
         let place = crate::viewcube::IconPlace::of(app, rect, xf.twist, |p| xf.to_screen(p));
         draw_ucs_icon(painter, &place);
         // Clickable only at the Command prompt: while a command runs, a pick or a snap at the UCS
-        // origin (where the icon may sit) reaches the drawing. A grip under the pointer wins too,
-        // so a grip at the origin still rests into its menu and takes clicks; not a grip under the
-        // icon's open menu, which stays.
+        // origin (where the icon may sit) reaches the drawing. A grip on the drawing under the
+        // pointer wins over the icon's clicks, so a grip at the origin still rests into its menu;
+        // the icon's open menu stays either way.
         let on_drawing = hover_pos.filter(|p| ui.ctx().layer_id_at(*p) == Some(ui.layer_id()));
         let on_grip = grip_at(app, &xf, on_drawing).is_some() || crate::dyngrips::at(app, &xf, on_drawing).is_some();
-        if app.session.running.is_none() && app.session.pending_window.is_none() && !on_grip {
-            crate::viewcube::ucs_icon(app, ui, rect, &place);
+        if app.session.running.is_none() && app.session.pending_window.is_none() {
+            crate::viewcube::ucs_icon(app, ui, rect, &place, on_grip);
         }
     }
     if app.ui.show_viewcube && sheet.is_none() {

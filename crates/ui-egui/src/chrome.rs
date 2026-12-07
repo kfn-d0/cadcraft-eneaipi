@@ -364,6 +364,18 @@ const LAYOUT_TAB_TEXT: f32 = 150.0;
 /// Room the layout tabs leave for the coordinates and messages.
 const STATUS_READOUT_MIN: f32 = 150.0;
 
+/// The room each layout tab takes, from its label widths: the tab `renamed` is as wide as its
+/// name field.
+fn tab_widths(labels: impl Iterator<Item = f32>, renamed: Option<usize>) -> Vec<f32> {
+    labels
+        .enumerate()
+        .map(|(i, label)| {
+            let w = label + 26.0;
+            if renamed == Some(i) { w.max(crate::layout_tabs::FIELD_WIDTH) + 2.0 } else { w + 2.0 }
+        })
+        .collect()
+}
+
 /// Which of the tabs with these `widths` to show in `room`: all of them when they fit, else a run
 /// that holds the `active` one (shown even when it alone is too wide), starting as early as it can.
 fn visible_tabs(widths: &[f32], active: Option<usize>, room: f32) -> std::ops::Range<usize> {
@@ -542,7 +554,9 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         let limit = (coord_right - STATUS_READOUT_MIN).max(x);
         let labels: Vec<_> =
             tabs.iter().enumerate().map(|(i, n)| elided(&p, &shown_name(i, n), crate::theme::body(), t.text, LAYOUT_TAB_TEXT)).collect();
-        let widths: Vec<f32> = labels.iter().map(|(g, _)| g.size().x + 26.0 + 2.0).collect();
+        // A tab being renamed takes its field's width, so the tabs after it and the readout keep clear.
+        let renamed = tabs.iter().enumerate().skip(1).find(|(_, n)| crate::layout_tabs::renaming(app, n)).map(|(i, _)| i);
+        let widths = tab_widths(labels.iter().map(|(g, _)| g.size().x), renamed);
         let active_tab = tabs.iter().position(|n| cur.as_deref().is_ok_and(|c| c == n));
         // Model and "+" stay; the layouts share what is left.
         let layouts = widths.get(1..).unwrap_or_default();
@@ -564,7 +578,8 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             // The Model tab is never renamed, so the "+" after it is not skipped here.
             if i > 0 && crate::layout_tabs::renaming(app, name) {
                 let w = w.max(crate::layout_tabs::FIELD_WIDTH);
-                let field = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, r.height() - 6.0));
+                // Kept inside the tab area, clear of the readout and the toggles.
+                let field = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, r.height() - 6.0)).intersect(clip);
                 crate::layout_tabs::rename_field(app, ui, field);
                 x += w + 2.0;
                 continue;

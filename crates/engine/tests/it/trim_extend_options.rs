@@ -227,6 +227,12 @@ fn shift_pick_swaps_trim_and_extend() {
     s.shift_down = true;
     s.script("TRIM 12,0\n\n").unwrap();
     assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), edge]);
+    // Nor is a point a LISP routine gives.
+    let mut s = session(&["10,-5 10,5", "0,0 14,0"]);
+    s.shift_down = true;
+    s.cmdline("(command \"TRIM\" '(12.0 0.0) \"\")").unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), edge]);
 }
 
 #[test]

@@ -411,10 +411,10 @@ impl TrimM {
         (!part.is_empty()).then_some(part)
     }
     /// Whether a pick now extends: EXTEND does, TRIM doesn't, and Shift held while the mouse
-    /// picks swaps the two (the prompt's "shift-select"). A point typed at the command line or
-    /// read from a script is not a Shift-pick.
+    /// picks swaps the two (the prompt's "shift-select"). A point typed at the command line, read
+    /// from a script or given by a LISP routine is not a Shift-pick.
     fn extending(&self, s: &Session) -> bool {
-        self.extend != (s.shift_down && !s.typing)
+        self.extend != (s.shift_down && !s.typing && !s.in_script && !s.program_input)
     }
     fn edges(&self, quick: bool, implied: bool) -> Edges<'_> {
         Edges { only: self.edges.as_deref(), implied: !quick && implied }

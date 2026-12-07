@@ -40,6 +40,9 @@ fn space(h: &Harness<'_, CadApp>) -> Space {
 }
 
 fn double_click_tab(h: &mut Harness<'_, CadApp>, name: &str) {
+    // Past egui's double-click time first: clicks of an earlier double-click would make these
+    // a third and fourth click, not a new double-click.
+    h.run_steps(30);
     let pos = h.get_by_role_and_label(Role::Tab, name).rect().center();
     h.event(Event::PointerMoved(pos));
     h.run_steps(2);

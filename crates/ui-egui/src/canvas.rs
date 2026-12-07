@@ -587,8 +587,10 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
         let place = crate::viewcube::IconPlace::of(app, rect, xf.twist, |p| xf.to_screen(p));
         draw_ucs_icon(painter, &place);
         // Clickable only at the Command prompt: while a command runs, a pick or a snap at the UCS
-        // origin (where the icon may sit) reaches the drawing.
-        if app.session.running.is_none() && app.session.pending_window.is_none() {
+        // origin (where the icon may sit) reaches the drawing. A grip under the pointer wins too,
+        // so a grip at the origin still rests into its menu and takes clicks.
+        let on_grip = grip_at(app, &xf, hover_pos).is_some() || crate::dyngrips::at(app, &xf, hover_pos).is_some();
+        if app.session.running.is_none() && app.session.pending_window.is_none() && !on_grip {
             crate::viewcube::ucs_icon(app, ui, rect, &place);
         }
     }
@@ -883,7 +885,7 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                     }
                 }
             }
-            press::Step::Up(pos) => {
+            press::Step::Up(pos, up_mods) => {
                 let Some(mut p) = app.canvas.press.take() else { continue };
                 click_used = true;
                 if p.is_on_grip() {
@@ -900,17 +902,19 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 if app.session.settings.pickdrag && p.opened_window && app.session.pending_window.is_some() {
                     let end = xf.to_world(pos);
                     let dragged = p.released_as_drag(pos, now);
+                    // Shift as the release reports it, or as the frame does.
+                    let shift = mods.shift || up_mods.shift;
                     if !p.path.is_empty() {
                         lasso::push(&mut p.path, end, &xf);
                     }
                     let done = if p.held_long(now) && lasso::is_lasso(&p.path, &xf) {
-                        app.session.lasso_select(&p.path, lasso::is_crossing(&p.path, &xf), mods.shift)
+                        app.session.lasso_select(&p.path, lasso::is_crossing(&p.path, &xf), shift)
                     } else if !dragged {
                         Ok(())
                     } else if app.session.prompting() {
                         app.session.input(Input::Point(end))
                     } else {
-                        app.session.idle_click(end, mods.shift)
+                        app.session.idle_click(end, shift)
                     };
                     if let Err(e) = done {
                         app.session.echo(e.to_string());

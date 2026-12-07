@@ -104,7 +104,8 @@ impl Press {
 pub(crate) enum Step {
     Down(Pos2, Modifiers),
     Move(Pos2),
-    Up(Pos2),
+    /// The modifiers the release carries: Shift held at release removes a lasso's objects.
+    Up(Pos2, Modifiers),
 }
 
 /// The primary-button presses, pointer moves and releases among a frame's events, in order. A slow
@@ -114,7 +115,7 @@ pub(crate) fn steps(events: &[egui::Event]) -> Vec<Step> {
         .iter()
         .filter_map(|e| match *e {
             egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: true, modifiers } => Some(Step::Down(pos, modifiers)),
-            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, .. } => Some(Step::Up(pos)),
+            egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed: false, modifiers } => Some(Step::Up(pos, modifiers)),
             egui::Event::PointerMoved(pos) => Some(Step::Move(pos)),
             _ => None,
         })
@@ -185,9 +186,9 @@ mod tests {
             vec![
                 Step::Move(at(1.0)),
                 Step::Down(at(1.0), Modifiers::NONE),
-                Step::Up(at(1.0)),
+                Step::Up(at(1.0), Modifiers::NONE),
                 Step::Down(at(3.0), Modifiers::NONE),
-                Step::Up(at(3.0))
+                Step::Up(at(3.0), Modifiers::NONE)
             ]
         );
     }

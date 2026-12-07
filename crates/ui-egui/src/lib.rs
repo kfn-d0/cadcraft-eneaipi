@@ -78,6 +78,7 @@ pub mod quick;
 pub mod ribbon;
 pub mod save_loss;
 pub mod shortcut_menus;
+pub mod status_menus;
 pub mod theme;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod updates_ui;

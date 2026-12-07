@@ -388,8 +388,11 @@ fn draw_status_toggles(
     toggles: &[(Icon, bool, &str, &str)],
     layout: (Rect, f32, f32),
 ) {
+    use crate::status_menus;
     let (rect, mut rx, size) = layout;
+    let osmode = app.session.settings.osmode;
     let mut toggle_cmd = None;
+    let mut snap_choice = None;
     for &(icon, on, cmd, tip) in toggles {
         let br = Rect::from_min_size(pos2(rx, rect.center().y - size / 2.0), vec2(size, size));
         let resp = ui.interact(br, ui.scope_id().with(("tg", tip)), Sense::click());
@@ -404,16 +407,37 @@ fn draw_status_toggles(
             painter.hline(br.x_range().shrink(4.0), br.bottom() - 1.0, Stroke::new(1.5, t.toggle_on));
         }
         icons::describe_control(ui, &resp, tip, Some(on), false);
-        if resp.on_hover_text(crate::i18n::t(tip)).clicked() {
+        // The name, then what the toggle does: a name alone doesn't say what to expect.
+        let resp = resp.on_hover_ui(|ui| status_menus::hover(ui, cmd, tip, osmode));
+        if resp.clicked() {
             toggle_cmd = Some(cmd);
         }
         rx += size + 4.0;
+        if cmd == status_menus::OSNAP {
+            // Which snaps run: by right-clicking the toggle, or from the arrow beside it.
+            resp.context_menu(|ui| snap_choice = snap_choice.or(status_menus::menu_ui(ui, osmode)));
+            let ar = Rect::from_min_size(pos2(rx - 4.0, rect.center().y - size / 2.0), vec2(status_menus::ARROW_WIDTH, size));
+            let arrow = ui.interact(ar, ui.scope_id().with("osnap_menu"), Sense::click());
+            if arrow.hovered() {
+                painter.rect_filled(ar, 3.0, t.control_hover.gamma_multiply(0.5));
+            }
+            icons::paint(painter, ar.shrink2(vec2(0.5, 4.5)), Icon::ChevronDown, false);
+            icons::describe_control(ui, &arrow, "Object Snap Modes", None, false);
+            let arrow = arrow.on_hover_text(crate::tl!("Object Snap Modes"));
+            egui::Popup::from_toggle_button_response(&arrow)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| snap_choice = snap_choice.or(status_menus::menu_ui(ui, osmode)));
+            rx += status_menus::ARROW_WIDTH;
+        }
     }
     // The toggles don't cancel the active command (#1108); the dialog buttons start theirs.
     match toggle_cmd {
         Some(c) if c.starts_with("ui.") => app.start(c),
         Some(c) => crate::menus::run_transparent(app, c),
         None => {}
+    }
+    if let Some(choice) = snap_choice {
+        status_menus::apply(app, choice);
     }
 }
 
@@ -470,7 +494,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             (Icon::Gear, false, "ui.dialog.dsettings", "Drafting Settings"),
         ];
         let size = 20.0;
-        let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
+        let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0) - crate::status_menus::ARROW_WIDTH;
         // Coordinates, in the current UCS.
         let coord = app.canvas.cursor.map(|c| {
             let c = app.session.ucs_point(c);

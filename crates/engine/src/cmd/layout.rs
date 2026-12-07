@@ -22,7 +22,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("layout", "Layout", run_layout)
             .alias(&["lo"])
-            .params("{option: new|copy|delete|rename|saveas|set|list, name?, to?, path? (saveas)} (typed LAYOUT / -LAYOUT: option prompts)")
+            .params("{option: new|copy|delete|rename|move|saveas|set|list, name?, to?, before? (copy, move: the layout whose tab it goes in front of; default the end), path? (saveas)} (typed LAYOUT / -LAYOUT: option prompts)")
             .interactive(|_| Ok(Box::new(prompts::LayoutM::default()))),
         CommandSpec::new("layout.new", "New Layout", run_new)
             .menu(&["Insert", "Layout", "New Layout"])
@@ -34,7 +34,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .interactive(|_| Ok(Box::new(NewLayoutAreaM::default()))),
         CommandSpec::new("layout.delete", "Delete Layout", run_delete).params("{name}"),
         CommandSpec::new("layout.rename", "Rename Layout", run_rename).params("{from?: current layout, to}"),
-        CommandSpec::new("layout.copy", "Copy Layout", run_copy).params("{from, to?}"),
+        CommandSpec::new("layout.copy", "Copy Layout", run_copy).params("{from, to?, before?: layout (default: the end)}"),
         CommandSpec::new("layout.list", "List Layouts", run_list).params("→ [{name, tabOrder, page, viewports}]").noundo(),
         CommandSpec::new("layout.saveas", "Save Layout as Template", saveas::run_saveas)
             .params("{name?: layout (default: the current layout, else the first tab), path: .dwt (or .dwg, .dxf; no extension adds .dwt)} → {name, path, bytes, notSaved?, warnings?}")
@@ -449,6 +449,8 @@ fn run_copy(s: &mut Session, p: &Value) -> Result<Value> {
             (2..=10_000).map(|i| format!("{from} ({i})")).find(|n| d.layout(n).is_none()).ok_or_else(|| bad("layout.copy", "no free name"))?
         }
     };
+    // Checked before anything is added, so a bad `before` leaves no copy behind.
+    let before = before_param("layout.copy", s.doc()?, p)?;
     let d = s.doc_mut()?;
     let Some(src) = d.layouts.iter().find(|l| l.name == from).cloned() else { return Err(bad("layout.copy", "no such layout")) };
     let order = d.layouts.iter().map(|l| l.tab_order).max().unwrap_or(0).saturating_add(1);
@@ -467,7 +469,46 @@ fn run_copy(s: &mut Session, p: &Value) -> Result<Value> {
         ucs_previous: Vec::new(),
         limits: src.limits,
     });
+    if let Some(before) = before {
+        place_tab(d, &to, Some(&before));
+    }
     Ok(json!({ "name": to }))
+}
+
+/// `before`: the layout a copied or moved tab goes in front of; absent or null means the end.
+fn before_param(cmd: &str, d: &Drawing, p: &Value) -> Result<Option<String>> {
+    match p.get("before") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(n)) => layout_name(cmd, d, n).map(Some),
+        Some(_) => Err(bad(cmd, "`before` must be a layout name")),
+    }
+}
+
+/// Put layout `name`'s tab in front of `before` (`None`: last) and number the tabs from 1.
+fn place_tab(d: &mut Drawing, name: &str, before: Option<&str>) {
+    if before == Some(name) {
+        return;
+    }
+    let mut tabs: Vec<(u32, String)> = d.layouts.iter().map(|l| (l.tab_order, l.name.clone())).collect();
+    tabs.sort_by_key(|(order, _)| *order);
+    let mut names: Vec<String> = tabs.into_iter().map(|(_, n)| n).filter(|n| n != name).collect();
+    let at = before.and_then(|b| names.iter().position(|n| n == b)).unwrap_or(names.len());
+    names.insert(at, name.to_string());
+    for (wanted, order) in names.iter().zip(1u32..) {
+        if let Some(l) = d.layouts.iter_mut().find(|l| l.name == *wanted) {
+            l.tab_order = order;
+        }
+    }
+}
+
+/// LAYOUT's `move` option: change where a layout's tab is.
+fn run_move(s: &mut Session, p: &Value) -> Result<Value> {
+    let name = str_param(p, "name").ok_or_else(|| bad("layout", "`name` is required"))?;
+    let name = layout_name("layout", s.doc()?, name)?;
+    let before = before_param("layout", s.doc()?, p)?;
+    place_tab(s.doc_mut()?, &name, before.as_deref());
+    s.touch();
+    Ok(json!({ "name": name }))
 }
 
 fn run_list(s: &mut Session, _p: &Value) -> Result<Value> {
@@ -517,13 +558,14 @@ fn run_layout(s: &mut Session, p: &Value) -> Result<Value> {
             }
             run_rename(s, &q)
         }
+        "move" | "m" => run_move(s, p),
         "set" | "s" => {
             let set = find_command("layout.set").ok_or_else(|| bad("layout", "layout.set is missing"))?;
             (set.run)(s, p)
         }
         "saveas" | "sa" => saveas::run_saveas(s, p),
         "list" | "?" => run_list(s, p),
-        _ => Err(bad("layout", "option must be new, copy, delete, rename, saveas, set or list")),
+        _ => Err(bad("layout", "option must be new, copy, delete, rename, move, saveas, set or list")),
     }
 }
 

@@ -397,7 +397,7 @@ impl TrimM {
         let e = d.entity(h)?;
         // Half a pixel: finer than the eye can tell apart, coarse enough to stay quick.
         let tol = (s.pixel_size() / 2.0).max(1e-9);
-        let part = if self.extend {
+        let part = if self.extending(s) {
             let grown = Entity { kind: extended(s, h, cursor, cut).ok()?, ..(**e).clone() };
             uncovered(d, &grown, std::slice::from_ref(&e.kind), tol)
         } else {
@@ -409,6 +409,12 @@ impl TrimM {
             }
         };
         (!part.is_empty()).then_some(part)
+    }
+    /// Whether a pick now extends: EXTEND does, TRIM doesn't, and Shift held while the mouse
+    /// picks swaps the two (the prompt's "shift-select"). A point typed at the command line, read
+    /// from a script or given by a LISP routine is not a Shift-pick.
+    fn extending(&self, s: &Session) -> bool {
+        self.extend != (s.shift_down && !s.typing && !s.in_script && !s.program_input)
     }
     fn edges(&self, quick: bool, implied: bool) -> Edges<'_> {
         Edges { only: self.edges.as_deref(), implied: !quick && implied }
@@ -661,6 +667,7 @@ impl Interactive for TrimM {
                         self.stage = if quick { Stage::QuickFence(p) } else { Stage::Crossing(Some(p)) };
                         return Ok(Step::Continue);
                     };
+                    let extending = self.extending(s);
                     let r = self.step(s, |m, s| apply(s, h, p, extending, m.edges(quick, implied), quick).map(|_| ()));
                     if let Err(e) = r {
                         s.echo(e.to_string());

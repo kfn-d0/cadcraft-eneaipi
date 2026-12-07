@@ -364,6 +364,18 @@ const LAYOUT_TAB_TEXT: f32 = 150.0;
 /// Room the layout tabs leave for the coordinates and messages.
 const STATUS_READOUT_MIN: f32 = 150.0;
 
+/// The room each layout tab takes, from its label widths: the tab `renamed` is as wide as its
+/// name field.
+fn tab_widths(labels: impl Iterator<Item = f32>, renamed: Option<usize>) -> Vec<f32> {
+    labels
+        .enumerate()
+        .map(|(i, label)| {
+            let w = label + 26.0;
+            if renamed == Some(i) { w.max(crate::layout_tabs::FIELD_WIDTH) + 2.0 } else { w + 2.0 }
+        })
+        .collect()
+}
+
 /// Which of the tabs with these `widths` to show in `room`: all of them when they fit, else a run
 /// that holds the `active` one (shown even when it alone is too wide), starting as early as it can.
 fn visible_tabs(widths: &[f32], active: Option<usize>, room: f32) -> std::ops::Range<usize> {
@@ -388,8 +400,11 @@ fn draw_status_toggles(
     toggles: &[(Icon, bool, &str, &str)],
     layout: (Rect, f32, f32),
 ) {
+    use crate::status_menus;
     let (rect, mut rx, size) = layout;
+    let osmode = app.session.settings.osmode;
     let mut toggle_cmd = None;
+    let mut snap_choice = None;
     for &(icon, on, cmd, tip) in toggles {
         let br = Rect::from_min_size(pos2(rx, rect.center().y - size / 2.0), vec2(size, size));
         let resp = ui.interact(br, ui.scope_id().with(("tg", tip)), Sense::click());
@@ -404,16 +419,37 @@ fn draw_status_toggles(
             painter.hline(br.x_range().shrink(4.0), br.bottom() - 1.0, Stroke::new(1.5, t.toggle_on));
         }
         icons::describe_control(ui, &resp, tip, Some(on), false);
-        if resp.on_hover_text(crate::i18n::t(tip)).clicked() {
+        // The name, then what the toggle does: a name alone doesn't say what to expect.
+        let resp = resp.on_hover_ui(|ui| status_menus::hover(ui, cmd, tip, osmode));
+        if resp.clicked() {
             toggle_cmd = Some(cmd);
         }
         rx += size + 4.0;
+        if cmd == status_menus::OSNAP {
+            // Which snaps run: by right-clicking the toggle, or from the arrow beside it.
+            resp.context_menu(|ui| snap_choice = snap_choice.or(status_menus::menu_ui(ui, osmode)));
+            let ar = Rect::from_min_size(pos2(rx - 4.0, rect.center().y - size / 2.0), vec2(status_menus::ARROW_WIDTH, size));
+            let arrow = ui.interact(ar, ui.scope_id().with("osnap_menu"), Sense::click());
+            if arrow.hovered() {
+                painter.rect_filled(ar, 3.0, t.control_hover.gamma_multiply(0.5));
+            }
+            icons::paint(painter, ar.shrink2(vec2(0.5, 4.5)), Icon::ChevronDown, false);
+            icons::describe_control(ui, &arrow, "Object Snap Modes", None, false);
+            let arrow = arrow.on_hover_text(crate::tl!("Object Snap Modes"));
+            egui::Popup::from_toggle_button_response(&arrow)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+                .show(|ui| snap_choice = snap_choice.or(status_menus::menu_ui(ui, osmode)));
+            rx += status_menus::ARROW_WIDTH;
+        }
     }
     // The toggles don't cancel the active command (#1108); the dialog buttons start theirs.
     match toggle_cmd {
         Some(c) if c.starts_with("ui.") => app.start(c),
         Some(c) => crate::menus::run_transparent(app, c),
         None => {}
+    }
+    if let Some(choice) = snap_choice {
+        status_menus::apply(app, choice);
     }
 }
 
@@ -470,7 +506,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             (Icon::Gear, false, "ui.dialog.dsettings", "Drafting Settings"),
         ];
         let size = 20.0;
-        let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0);
+        let rx = r.right() - 8.0 - toggles.len() as f32 * (size + 4.0) - crate::status_menus::ARROW_WIDTH;
         // Coordinates, in the current UCS.
         let coord = app.canvas.cursor.map(|c| {
             let c = app.session.ucs_point(c);
@@ -518,7 +554,9 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
         let limit = (coord_right - STATUS_READOUT_MIN).max(x);
         let labels: Vec<_> =
             tabs.iter().enumerate().map(|(i, n)| elided(&p, &shown_name(i, n), crate::theme::body(), t.text, LAYOUT_TAB_TEXT)).collect();
-        let widths: Vec<f32> = labels.iter().map(|(g, _)| g.size().x + 26.0 + 2.0).collect();
+        // A tab being renamed takes its field's width, so the tabs after it and the readout keep clear.
+        let renamed = tabs.iter().enumerate().skip(1).find(|(_, n)| crate::layout_tabs::renaming(app, n)).map(|(i, _)| i);
+        let widths = tab_widths(labels.iter().map(|(g, _)| g.size().x), renamed);
         let active_tab = tabs.iter().position(|n| cur.as_deref().is_ok_and(|c| c == n));
         // Model and "+" stay; the layouts share what is left.
         let layouts = widths.get(1..).unwrap_or_default();
@@ -537,6 +575,15 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 continue;
             }
             let w = g.size().x + 26.0;
+            // The Model tab is never renamed, so the "+" after it is not skipped here.
+            if i > 0 && crate::layout_tabs::renaming(app, name) {
+                let w = w.max(crate::layout_tabs::FIELD_WIDTH);
+                // Kept inside the tab area, clear of the readout and the toggles.
+                let field = Rect::from_min_size(pos2(x, r.top() + 3.0), vec2(w, r.height() - 6.0)).intersect(clip);
+                crate::layout_tabs::rename_field(app, ui, field);
+                x += w + 2.0;
+                continue;
+            }
             let tr = Rect::from_min_size(pos2(x, r.top() + 1.0), vec2(w, r.height() - 2.0)).intersect(clip);
             let active = active_tab == Some(i);
             let resp = ui.interact(tr, ui.scope_id().with(("lt", i)), Sense::click());
@@ -551,7 +598,7 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
             if resp.clicked() {
                 switch = Some(name.clone());
             }
-            crate::shortcut_menus::attach(app, &resp, |app| crate::shortcut_menus::layout_tab_entries(app, name));
+            crate::layout_tabs::tab(app, &resp, name, i == 0);
             x += w + 2.0;
             if i == 0 {
                 let pr = Rect::from_min_size(pos2(x, r.top() + 5.0), vec2(16.0, 16.0));
@@ -611,7 +658,16 @@ pub fn status_bar(app: &mut CadApp, ui: &mut egui::Ui) {
                 let rect = Rect::from_min_max(pos2(left, r.top()), pos2(coord_right, r.bottom()));
                 let text_x = if message.is_some() { left } else { coord_right - galley.size().x };
                 p.with_clip_rect(rect).galley(pos2(text_x, r.center().y - galley.size().y / 2.0), galley, color);
-                ui.interact(rect, ui.scope_id().with("status_readout"), Sense::hover()).on_hover_text(text);
+                let shown = ui.interact(rect, ui.scope_id().with("status_readout"), Sense::hover());
+                // A layout tab change is announced: the focus is elsewhere.
+                if app.layout_tabs.announced.as_ref() == Some(&text) {
+                    ui.ctx().accesskit_node_builder(shown.id, |node| {
+                        node.set_role(egui::accesskit::Role::Status);
+                        node.set_label(text.as_str());
+                        node.set_live(egui::accesskit::Live::Polite);
+                    });
+                }
+                shown.on_hover_text(text);
             }
         }
         draw_status_toggles(app, ui, &p, t, &toggles, (r, rx, size));

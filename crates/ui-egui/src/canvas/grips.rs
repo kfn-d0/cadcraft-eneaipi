@@ -91,7 +91,7 @@ pub(super) fn draw_selection_grips(app: &mut CadApp, painter: &egui::Painter, xf
 
 /// A click on grip `g` (idle): Shift+click makes it hot or cold again; a plain click starts
 /// editing it, with the other hot grips when it is one of them.
-pub(super) fn click_grip(app: &mut CadApp, g: (Handle, usize), shift: bool) {
+pub(super) fn click_grip(app: &mut CadApp, g: (Handle, usize), shift: bool, ctrl: bool) {
     // A hot grip whose object was hidden since (a layer turned off, HIDEOBJECTS, a layer frozen
     // in the active viewport) is no longer painted, so it must not be stretched along with the
     // visible ones.
@@ -107,6 +107,16 @@ pub(super) fn click_grip(app: &mut CadApp, g: (Handle, usize), shift: bool) {
         }
         return;
     }
+    if ctrl {
+        let uid = st.uid;
+        let options = grip_options(app, g);
+        let previous = app.canvas.grip_choice.filter(|(doc, grip, _)| *doc == uid && *grip == g).and_then(|(_, _, a)| a);
+        let next =
+            previous.map_or_else(|| options.first().copied(), |a| options.iter().position(|v| *v == a).and_then(|i| options.get(i + 1).copied()));
+        run_grip_choice(app, g, next);
+        return;
+    }
+    app.canvas.grip_choice = Some((st.uid, g, None));
     if !hot.contains(&g) {
         hot.clear();
     }
@@ -131,25 +141,38 @@ pub(super) fn grip_menu(app: &mut CadApp, resp: &egui::Response) {
     let Some(g) = app.canvas.grip_menu else { return };
     let options = grip_options(app, g);
     let mut chosen: Option<Option<cadcraft_engine::grips::GripAction>> = None;
-    let open = crate::context_menu::popup(resp)
-        .show(|ui| {
-            let vertex = options.contains(&cadcraft_engine::grips::GripAction::RemoveVertex);
-            if ui.button(crate::i18n::t(if vertex { "Stretch Vertex" } else { "Stretch" })).clicked() {
-                chosen = Some(None);
+    let mut popup = crate::context_menu::popup(resp);
+    if app.canvas.grip_hover.open
+        && let Some(at) = app.canvas.grip_hover.anchor()
+    {
+        popup = popup.at_position(at + vec2(8.0, 0.0));
+    }
+    let shown = popup.show(|ui| {
+        let vertex = options.contains(&cadcraft_engine::grips::GripAction::RemoveVertex);
+        if ui.button(crate::i18n::t(if vertex { "Stretch Vertex" } else { "Stretch" })).clicked() {
+            chosen = Some(None);
+            ui.close();
+        }
+        for a in &options {
+            if ui.button(crate::i18n::t(a.label())).clicked() {
+                chosen = Some(Some(*a));
                 ui.close();
             }
-            for a in &options {
-                if ui.button(crate::i18n::t(a.label())).clicked() {
-                    chosen = Some(Some(*a));
-                    ui.close();
-                }
-            }
-        })
-        .is_some();
-    if !open || chosen.is_some() {
+        }
+    });
+    app.canvas.grip_menu_rect = shown.as_ref().map(|r| r.response.rect);
+    if shown.is_none() || chosen.is_some() {
         app.canvas.grip_menu = None;
+        app.canvas.grip_menu_rect = None;
+        app.canvas.grip_hover = Default::default();
     }
     let Some(choice) = chosen else { return };
+    run_grip_choice(app, g, choice);
+}
+
+/// Both menu choices and Ctrl-click enter the option at the ordinary grip prompt.
+fn run_grip_choice(app: &mut CadApp, g: (Handle, usize), choice: Option<cadcraft_engine::grips::GripAction>) {
+    app.canvas.grip_choice = app.session.state().ok().map(|st| (st.uid, g, choice));
     app.canvas.hot_grips = vec![g];
     let r = app.session.start_grip_edit(&[g]).and_then(|()| match choice {
         Some(a) => app.session.input(Input::Keyword(a.keyword().to_string())),
@@ -158,6 +181,74 @@ pub(super) fn grip_menu(app: &mut CadApp, resp: &egui::Response) {
     if let Err(e) = r {
         app.canvas.hot_grips.clear();
         app.session.echo(e.to_string());
+    }
+}
+
+/// Hover and right-click share the canvas popup id and the same selected grip.
+pub(super) fn update_grip_hover(app: &mut CadApp, resp: &egui::Response, xf: &Xf, canvas_pointer: Option<Pos2>, pointer: Option<Pos2>) {
+    let ctx = &resp.ctx;
+    let (now, interrupted, button) = ctx.input(|i| {
+        (
+            i.time,
+            !i.focused || i.raw.events.iter().any(|e| matches!(e, egui::Event::MouseWheel { .. } | egui::Event::Zoom(_))) || i.zoom_delta() != 1.0,
+            i.pointer.any_down() || i.pointer.any_pressed(),
+        )
+    });
+    let key = app.session.state().ok().map(|st| (st.uid, app.session.commands_started, xf.center, xf.scale, xf.twist, xf.rect));
+    let changed = app.canvas.grip_hover_key != key;
+    app.canvas.grip_hover_key = key;
+    let blocked = (app.canvas.grip_menu.is_none() && egui::Popup::is_any_open(ctx))
+        || interrupted
+        || changed
+        || crate::framework::escape_pressed(ctx)
+        || app.session.running.is_some()
+        || app.session.pending_window.is_some()
+        || app.canvas.dyn_menu.is_some();
+    let was_hover = app.canvas.grip_hover.open;
+    // A right-click menu keeps its existing lifetime, except when its target disappears or a
+    // command starts. Hover timing must not replace it.
+    let valid = app.canvas.grip_menu.is_none_or(|(h, i)| {
+        app.session
+            .state()
+            .is_ok_and(|st| app.session.selection().contains(&h) && st.doc.entity(h).is_some_and(|e| st.shows(e) && i < e.kind.grips().len()))
+    });
+    if app.canvas.grip_menu.is_some() && !was_hover {
+        if valid && app.session.running.is_none() {
+            return;
+        }
+        app.canvas.grip_menu = None;
+        egui::Popup::close_id(ctx, egui::Popup::default_response_id(resp));
+    }
+    let in_menu = was_hover
+        && pointer.is_some_and(|p| {
+            app.canvas
+                .grip_menu_rect
+                .zip(app.canvas.grip_hover.anchor())
+                .is_some_and(|(r, at)| r.union(Rect::from_center_size(at, vec2(6.0, 6.0))).contains(p))
+        });
+    let on_menu = pointer.is_some_and(|p| app.canvas.grip_menu_rect.is_some_and(|r| r.contains(p)));
+    let grip = if in_menu && valid {
+        app.canvas.grip_menu
+    } else if crate::dyngrips::at(app, xf, canvas_pointer).is_none() {
+        grip_at(app, xf, canvas_pointer)
+    } else {
+        None
+    };
+    let dwell_pointer = if in_menu { app.canvas.grip_hover.anchor() } else { pointer };
+    let open = app.canvas.grip_hover.update(grip, now, dwell_pointer, blocked || !valid || (button && !on_menu));
+    if open {
+        app.canvas.grip_menu = grip;
+        if !was_hover {
+            app.canvas.snap_menu = false;
+            egui::Popup::open_id(ctx, egui::Popup::default_response_id(resp));
+        }
+    } else if was_hover {
+        app.canvas.grip_menu = None;
+        app.canvas.grip_menu_rect = None;
+        egui::Popup::close_id(ctx, egui::Popup::default_response_id(resp));
+    }
+    if !open && let Some(delay) = app.canvas.grip_hover.remaining(now) {
+        ctx.request_repaint_after(delay);
     }
 }
 

@@ -2,8 +2,9 @@
 //! edges, Fence, Crossing, Edge (EDGEMODE), Project (PROJMODE), eRase and Undo, and the JSON
 //! forms' `fence`, `crossing`, `edgeMode` and `mode`.
 
-use cadcraft_engine::Session;
 use cadcraft_engine::doc::EntityKind;
+use cadcraft_engine::doc::geom::Vec2;
+use cadcraft_engine::{Input, Session};
 use serde_json::json;
 
 type Seg = ((f64, f64), (f64, f64));
@@ -199,6 +200,39 @@ fn extend_fence_and_crossing() {
     let mut s = session(&["10,-5 10,5", "0,0 4,0", "0,2 4,2"]);
     s.script("EXTEND C 3,-1 5,1\n\n").unwrap();
     assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), ((0.0, 2.0), (4.0, 2.0)), ((10.0, -5.0), (10.0, 5.0))]);
+}
+
+/// Shift held while the mouse picks swaps TRIM and EXTEND for that pick, as the prompt says
+/// ("shift-select to extend"); a point typed with Shift held is an ordinary pick.
+#[test]
+fn shift_pick_swaps_trim_and_extend() {
+    let edge = ((10.0, -5.0), (10.0, 5.0));
+    // TRIM: a Shift-pick extends the line to the edge.
+    let mut s = session(&["10,-5 10,5", "0,0 4,0"]);
+    s.cmdline("TRIM").unwrap();
+    s.shift_down = true;
+    s.input(Input::Point(Vec2::new(3.0, 0.0))).unwrap();
+    s.shift_down = false;
+    assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), edge]);
+    s.input(Input::Enter).unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    // EXTEND: a Shift-pick trims the part past the boundary.
+    let mut s = session(&["10,-5 10,5", "0,0 14,0"]);
+    s.cmdline("EXTEND").unwrap();
+    s.shift_down = true;
+    s.input(Input::Point(Vec2::new(12.0, 0.0))).unwrap();
+    assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), edge]);
+    // A typed point is not a Shift-pick: with Shift still held, TRIM trims.
+    let mut s = session(&["10,-5 10,5", "0,0 14,0"]);
+    s.shift_down = true;
+    s.script("TRIM 12,0\n\n").unwrap();
+    assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), edge]);
+    // Nor is a point a LISP routine gives.
+    let mut s = session(&["10,-5 10,5", "0,0 14,0"]);
+    s.shift_down = true;
+    s.cmdline("(command \"TRIM\" '(12.0 0.0) \"\")").unwrap();
+    assert!(s.running.is_none(), "{}", s.prompt_text());
+    assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), edge]);
 }
 
 #[test]

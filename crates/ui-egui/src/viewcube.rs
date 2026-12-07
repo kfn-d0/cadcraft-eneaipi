@@ -249,12 +249,13 @@ fn ucs_label(app: &CadApp) -> String {
 }
 
 /// Make the UCS icon clickable: hovering highlights it, a click (either button) opens the
-/// coordinate-system menu.
-pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, place: &IconPlace) {
+/// coordinate-system menu. `on_grip`: a grip is under the pointer, and takes it instead.
+pub fn ucs_icon(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect, place: &IconPlace, on_grip: bool) {
     let t = Tokens::get();
     // The arms' boxes, but only a pointer near an arm takes clicks (a turned arm's box is mostly
-    // drawing). The widget stays every frame so its menu, once open, keeps its anchor.
-    let near = ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| place.hit(p));
+    // drawing), and not over a grip. The widget stays every frame so its menu, once open, keeps
+    // its anchor and stays open.
+    let near = !on_grip && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| place.hit(p));
     let sense = if near { Sense::click_and_drag() } else { Sense::hover() };
     let [x, y] = place.arms().map(|[a, b]| Rect::from_two_pos(a, b).expand(HIT));
     let rx = ui.interact(x, ui.scope_id().with("ucs_x"), sense);

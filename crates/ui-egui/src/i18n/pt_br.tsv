@@ -1688,3 +1688,22 @@ menu	View	Exibir
 	Turn On Automatic History	Ativar histórico automático
 	Automatic history on: each edit is kept	Histórico automático ativado: cada edição é guardada
 	Automatic history off: only checkpoints are kept	Histórico automático desativado: só os checkpoints são guardados
+	Shows a grid in the drawing area to line objects up by eye.	Mostra uma grade na área de desenho para alinhar objetos visualmente.
+	Makes the cursor jump in steps of the snap spacing.	Faz o cursor saltar em passos do espaçamento de snap.
+	Keeps the cursor to horizontal and vertical directions.	Mantém o cursor nas direções horizontal e vertical.
+	Guides the cursor along the set polar angles.	Guia o cursor pelos ângulos polares definidos.
+	Draws on the left, top and right isometric planes.	Desenha nos planos isométricos esquerdo, superior e direito.
+	Tracks from object snap points along alignment paths.	Rastreia a partir dos pontos de snap a objetos ao longo de linhas de alinhamento.
+	Moves the cursor onto exact points of objects. Right-click or use the arrow to choose which: Endpoint, Midpoint, Center…	Leva o cursor a pontos exatos dos objetos. Clique com o botão direito ou use a seta para escolher quais: Extremidade, Ponto médio, Centro…
+	Draws lines with their lineweights.	Desenha as linhas com suas espessuras.
+	Draws objects with their transparency.	Desenha os objetos com sua transparência.
+	Shows prompts and input boxes beside the cursor.	Mostra as solicitações e caixas de entrada ao lado do cursor.
+	Shows a small properties panel for the selected objects.	Mostra um pequeno painel de propriedades dos objetos selecionados.
+	Shows annotative objects of every scale, or only of the current one.	Mostra objetos anotativos de todas as escalas, ou só da escala atual.
+	Not available yet.	Ainda não disponível.
+	Opens the snap, grid, polar and object snap settings.	Abre as configurações de snap, grade, polar e snap a objetos.
+	none	nenhum
+	On: {list}	Ativos: {list}
+	Clear All	Limpar tudo
+	Object Snap Settings...	Configurações de snap a objetos...
+	Object Snap Modes	Modos de snap a objetos

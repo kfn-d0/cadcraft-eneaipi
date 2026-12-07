@@ -18,7 +18,9 @@ mod cycle;
 mod draw;
 mod dyn_boxes;
 mod grid;
+mod grip_hover;
 mod grips;
+mod lasso;
 mod list;
 mod pick;
 mod press;
@@ -174,8 +176,12 @@ pub struct CanvasState {
     pub grip_dyn: crate::grip_dyn::GripDyn,
     /// A GRIP edit was running last frame (its grips go cold when it ends).
     grip_editing: bool,
-    /// The grip whose menu (Stretch, Add Vertex, Lengthen…) a right-click opened.
+    /// The grip whose menu (Stretch, Add Vertex, Lengthen…) is open.
     pub(crate) grip_menu: Option<(Handle, usize)>,
+    grip_hover: grip_hover::GripHover,
+    grip_menu_rect: Option<Rect>,
+    grip_hover_key: Option<(u64, u64, Vec2, f64, f64, Rect)>,
+    grip_choice: Option<(u64, (Handle, usize), Option<cadcraft_engine::grips::GripAction>)>,
     /// Dynamic block grips of the selection (cached), the one being dragged, and the list grip
     /// whose choices are open (and whether it opened this frame).
     pub(crate) dyn_grips: crate::dyngrips::Cache,
@@ -581,9 +587,13 @@ fn paint_pointer_overlay(frame: &mut CanvasPaint<'_>, paper_rect: Option<Rect>, 
         let place = crate::viewcube::IconPlace::of(app, rect, xf.twist, |p| xf.to_screen(p));
         draw_ucs_icon(painter, &place);
         // Clickable only at the Command prompt: while a command runs, a pick or a snap at the UCS
-        // origin (where the icon may sit) reaches the drawing.
+        // origin (where the icon may sit) reaches the drawing. A grip on the drawing under the
+        // pointer wins over the icon's clicks, so a grip at the origin still rests into its menu;
+        // the icon's open menu stays either way.
+        let on_drawing = hover_pos.filter(|p| ui.ctx().layer_id_at(*p) == Some(ui.layer_id()));
+        let on_grip = grip_at(app, &xf, on_drawing).is_some() || crate::dyngrips::at(app, &xf, on_drawing).is_some();
         if app.session.running.is_none() && app.session.pending_window.is_none() {
-            crate::viewcube::ucs_icon(app, ui, rect, &place);
+            crate::viewcube::ucs_icon(app, ui, rect, &place, on_grip);
         }
     }
     if app.ui.show_viewcube && sheet.is_none() {
@@ -824,7 +834,8 @@ struct PressContext {
 /// (#1001, #815): each press among this frame's events places its point, picks its object or sets a
 /// selection window's corner at once. What the pointer does while the button is held only decides
 /// whether the press becomes a drag ([`press`]): a drag closes the window its press opened where
-/// the button comes up; after a click the window waits for the next press. A press on a grip
+/// the button comes up, or selects with the lasso when its path is one ([`lasso`]); after a click
+/// the window waits for the next press. A press on a grip
 /// (idle) clicks the grip when the button comes up near it, however long it was held (#2813).
 /// Presses while ZOOM Realtime runs are left to the clicks in [`show`]. Returns whether a press
 /// handled here was released this frame (its click must not count again).
@@ -855,7 +866,12 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                 }
                 if press_takes(app, &xf, pos) {
                     let opened = press_at(app, &xf, ui.ctx(), pos, m);
-                    app.canvas.press = Some(press::Press::new(pos, opened));
+                    let mut held = press::Press::new(pos, opened);
+                    // The window this press opened may turn into a lasso (PICKDRAG on).
+                    if opened && app.session.settings.pickdrag {
+                        lasso::push(&mut held.path, xf.to_world(pos), &xf);
+                    }
+                    app.canvas.press = Some(held);
                 } else if !app.session.realtime_zoom_active() && !app.session.realtime_pan_active() {
                     // A grip with no command running: clicked when the button comes up. egui
                     // calls a press held longer than 0.8 s a drag, and a slow drawing's frames
@@ -866,9 +882,12 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
             press::Step::Move(pos) => {
                 if let Some(p) = &mut app.canvas.press {
                     p.moved(pos, now);
+                    if !p.path.is_empty() {
+                        lasso::push(&mut p.path, xf.to_world(pos), &xf);
+                    }
                 }
             }
-            press::Step::Up(pos) => {
+            press::Step::Up(pos, up_mods) => {
                 let Some(mut p) = app.canvas.press.take() else { continue };
                 click_used = true;
                 if p.is_on_grip() {
@@ -876,15 +895,29 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
                         if let Some(g) = crate::dyngrips::at(app, &xf, Some(at)) {
                             crate::dyngrips::click(app, g);
                         } else if let Some(g) = grip_at(app, &xf, Some(at)) {
-                            click_grip(app, g, m.shift);
+                            click_grip(app, g, m.shift, m.ctrl);
                         }
                     }
                     continue;
                 }
                 // PICKDRAG off: a window takes two clicks, a drag doesn't close it (#1032).
-                if app.session.settings.pickdrag && p.released_as_drag(pos, now) && p.opened_window && app.session.pending_window.is_some() {
+                if app.session.settings.pickdrag && p.opened_window && app.session.pending_window.is_some() {
                     let end = xf.to_world(pos);
-                    let done = if app.session.prompting() { app.session.input(Input::Point(end)) } else { app.session.idle_click(end, mods.shift) };
+                    let dragged = p.released_as_drag(pos, now);
+                    // Shift as the release reports it, or as the frame does.
+                    let shift = mods.shift || up_mods.shift;
+                    if !p.path.is_empty() {
+                        lasso::push(&mut p.path, end, &xf);
+                    }
+                    let done = if p.held_long(now) && lasso::is_lasso(&p.path, &xf) {
+                        app.session.lasso_select(&p.path, lasso::is_crossing(&p.path, &xf), shift)
+                    } else if !dragged {
+                        Ok(())
+                    } else if app.session.prompting() {
+                        app.session.input(Input::Point(end))
+                    } else {
+                        app.session.idle_click(end, shift)
+                    };
                     if let Err(e) = done {
                         app.session.echo(e.to_string());
                     }
@@ -892,9 +925,14 @@ fn handle_presses(app: &mut CadApp, ui: &egui::Ui, context: &PressContext) -> bo
             }
         }
     }
-    if !primary_down {
-        // The button came up where we didn't see it (outside the window, say).
-        app.canvas.press = None;
+    // The button came up where we didn't see it (outside the window, say). A lasso under way goes
+    // with it, rather than leaving a rectangle from its first point.
+    if !primary_down
+        && let Some(p) = app.canvas.press.take()
+        && p.held_long(now)
+        && lasso::is_lasso(&p.path, &xf)
+    {
+        app.session.pending_window = None;
     }
     click_used
 }
@@ -1087,7 +1125,7 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
         } else if let Some(g) = crate::dyngrips::at(app, &xf, hover_pos) {
             crate::dyngrips::click(app, g);
         } else if let Some(g) = grip_at(app, &xf, hover_pos) {
-            click_grip(app, g, mods.shift);
+            click_grip(app, g, mods.shift, mods.ctrl);
         } else if let Err(e) = app.session.idle_click(raw_world.unwrap_or(p), mods.shift) {
             app.session.echo(e.to_string());
         }
@@ -1097,12 +1135,18 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui) {
     // command menu or the shortcut menu (Repeat, Clipboard, …). Shift/Ctrl+right-click opens the
     // object snap menu.
     let idle = !app.session.prompting();
+    grips::update_grip_hover(app, &resp, &xf, hover_pos.filter(|_| inside), hover_pos);
     if inside && pressed_secondary {
         app.canvas.snap_menu = mods.shift || mods.ctrl;
     }
     // Right-click on a grip with options (polyline vertex, line end…) opens the grip menu.
     if inside && pressed_secondary && idle && !app.canvas.snap_menu {
-        app.canvas.grip_menu = grip_at(app, &xf, hover_pos).filter(|g| !grip_options(app, *g).is_empty());
+        app.canvas.grip_hover = Default::default();
+        app.canvas.grip_menu = if crate::dyngrips::at(app, &xf, hover_pos).is_none() {
+            grip_at(app, &xf, hover_pos).filter(|g| !grip_options(app, *g).is_empty())
+        } else {
+            None
+        };
     }
     let enter = crate::context_menu::in_command(app, ui, inside, pressed_secondary);
     if enter {
@@ -1371,21 +1415,28 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             draw_list(painter, &xf, &list, bg, false);
         }
     }
-    // Pending selection window.
-    if let (Some(pw), Some(c)) = (app.session.pending_window, raw_world) {
-        // The world box it selects (turned in a twisted view).
-        let corners = [pw.corner, Vec2::new(c.x, pw.corner.y), c, Vec2::new(pw.corner.x, c.y)].map(|q| xf.to_screen(q));
-        let crossing = app.session.window_is_crossing(pw.corner, c);
-        if let Some(fill) = selection_area_fill(&app.session.settings, crossing) {
-            painter.add(Shape::convex_polygon(corners.to_vec(), fill, Stroke::NONE));
-        }
-        let st = Stroke::new(1.0, if crossing { t.crossing_stroke } else { t.window_stroke });
-        if crossing {
-            painter.extend(dashed_polygon(painter.clip_rect(), &corners, st, 5.0, 3.0));
-        } else {
-            let mut pts = corners.to_vec();
-            pts.push(corners[0]);
-            painter.add(Shape::line(pts, st));
+    // Pending selection window: the lasso being dragged, else the rectangle. A drag whose path is
+    // no lasso shows the rectangle it will select with.
+    if let Some(pw) = app.session.pending_window {
+        let now = ui.input(|i| i.time);
+        let held = app.canvas.press.as_ref().filter(|p| !p.path.is_empty() && (lasso::is_lasso(&p.path, &xf) || !p.is_drag(now)));
+        if let Some(p) = held {
+            lasso::draw(painter, &xf, &p.path, &app.session.settings, &t);
+        } else if let Some(c) = raw_world {
+            // The world box it selects (turned in a twisted view).
+            let corners = [pw.corner, Vec2::new(c.x, pw.corner.y), c, Vec2::new(pw.corner.x, c.y)].map(|q| xf.to_screen(q));
+            let crossing = app.session.window_is_crossing(pw.corner, c);
+            if let Some(fill) = selection_area_fill(&app.session.settings, crossing) {
+                painter.add(Shape::convex_polygon(corners.to_vec(), fill, Stroke::NONE));
+            }
+            let st = Stroke::new(1.0, if crossing { t.crossing_stroke } else { t.window_stroke });
+            if crossing {
+                painter.extend(dashed_polygon(painter.clip_rect(), &corners, st, 5.0, 3.0));
+            } else {
+                let mut pts = corners.to_vec();
+                pts.push(corners[0]);
+                painter.add(Shape::line(pts, st));
+            }
         }
     }
     paint_pointer_overlay(

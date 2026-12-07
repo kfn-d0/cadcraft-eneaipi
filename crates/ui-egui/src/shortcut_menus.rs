@@ -96,8 +96,9 @@ pub fn drawing_tab_entries(app: &CadApp, index: usize) -> Vec<Vec<Entry>> {
 }
 
 /// A layout tab's menu (`name` is the layout, "Model" the model tab): New Layout, From Template,
-/// Delete, Rename and Copy (layouts only), Page Setup Manager and Print. Delete, Rename and Copy
-/// go through LAYOUT's prompts, so Rename and Copy ask for the new name on the command line.
+/// Delete, Rename, Copy and Move or Copy (layouts only), Page Setup Manager and Print. Delete,
+/// Rename and Copy go through LAYOUT's prompts, so Rename and Copy ask for the new name on the
+/// command line. Move or Copy opens its dialog ([`crate::layout_tabs`]).
 pub fn layout_tab_entries(app: &CadApp, name: &str) -> Vec<Vec<Entry>> {
     let model = name == "Model";
     let layout = |op: &str, label: &str| action(label, format!("layout:{op}:{name}"), true);
@@ -108,6 +109,7 @@ pub fn layout_tab_entries(app: &CadApp, name: &str) -> Vec<Vec<Entry>> {
         new.push(layout("template", "From Template..."));
         if !model {
             new.extend([layout("delete", "Delete Layout"), layout("rename", "Rename Layout"), layout("copy", "Copy Layout")]);
+            new.push(layout("movecopy", "Move or Copy..."));
         }
     }
     push(&mut groups, new);
@@ -225,6 +227,7 @@ fn new_layout_from_area(app: &mut CadApp) {
 fn layout_action(app: &mut CadApp, op: &str, name: &str) {
     match op {
         "newarea" => new_layout_from_area(app),
+        "movecopy" => crate::layout_tabs::open_move_copy(app, name),
         "new" => {
             if let Ok(v) = app.run("layout.new", json!({}))
                 && let Some(n) = v.get("name").and_then(Value::as_str)
@@ -256,7 +259,9 @@ fn layout_action(app: &mut CadApp, op: &str, name: &str) {
 /// Show `groups` as the context menu of `resp` and run the chosen item.
 pub fn attach(app: &mut CadApp, resp: &egui::Response, groups: impl FnOnce(&CadApp) -> Vec<Vec<Entry>>) {
     let mut clicked = None;
-    resp.context_menu(|ui| crate::context_menu::groups_ui(ui, &groups(app), &mut clicked));
+    resp.context_menu(|ui| {
+        crate::context_menu::groups_ui(ui, &groups(app), &mut clicked);
+    });
     if let Some(id) = clicked {
         choose(app, &resp.ctx, &id);
     }

@@ -123,6 +123,24 @@ pub(super) fn run_baseline(s: &mut Session, p: &Value) -> Result<Value> {
     chain_run(s, p, true)
 }
 
+impl Session {
+    /// Continue or baseline the linear or aligned dimension `h` from the extension line on one
+    /// side to the point `next`, adding the dimension DIMCONTINUE / DIMBASELINE would. With
+    /// `from_first` the chain runs from the dimension's first origin (p13), else its second, so a
+    /// grip on either side continues that way; DIMBASELINE keeps its datum at p13 as usual.
+    pub(crate) fn chain_dimension(&mut self, h: Handle, from_first: bool, next: Vec2, baseline: bool) -> Result<Handle> {
+        let mut prev = linear_dim(self, h)
+            .ok_or_else(|| bad(if baseline { "dimbaseline" } else { "dimcontinue" }, "`dimension` must be a linear or aligned dimension"))?;
+        if from_first {
+            std::mem::swap(&mut prev.p13, &mut prev.p14);
+        }
+        let k = chained(self, &prev, next, baseline);
+        let nh = self.add_entity(k)?;
+        self.last_dim = Some(nh);
+        Ok(nh)
+    }
+}
+
 /// The two points a picked object is dimensioned between (DIMLINEAR "select object").
 fn object_extent(s: &Session, h: Handle) -> Option<(Vec2, Vec2)> {
     let e = s.doc().ok()?.entity(h)?;

@@ -137,6 +137,28 @@ fn right_palettes_collapse_arrow_hides_menu() {
 }
 
 #[test]
+fn pickadd_toggle_shows_its_state_and_says_what_changed() {
+    let mut h = Harness::builder().with_size(vec2(1600.0, 1000.0)).with_context_setup(|ctx| theme::install_fonts(ctx, "en")).build_ui_state(
+        |ui, app: &mut CadApp| {
+            app.logic(&ui.ctx().clone());
+            cadcraft_ui_egui::palettes::right_palettes(app, ui);
+        },
+        app(),
+    );
+    h.run_steps(5);
+    assert!(h.state().session.settings.pickadd);
+    h.get_by_label("Toggle PICKADD (on: picks add to the selection)").click();
+    h.run_steps(3);
+    assert!(!h.state().session.settings.pickadd);
+    assert_eq!(h.state().session.log.last().map(String::as_str), Some("PICKADD off: each pick replaces the selection"));
+    // The button now shows the off state, and turns it back on.
+    h.get_by_label("Toggle PICKADD (off: each pick replaces the selection)").click();
+    h.run_steps(3);
+    assert!(h.state().session.settings.pickadd);
+    assert_eq!(h.state().session.log.last().map(String::as_str), Some("PICKADD on: picks add to the selection"));
+}
+
+#[test]
 fn toolsets_collapse_arrow_hides_menu() {
     let mut h = Harness::builder().with_size(vec2(1600.0, 1000.0)).build_ui_state(
         |ui, app: &mut CadApp| {

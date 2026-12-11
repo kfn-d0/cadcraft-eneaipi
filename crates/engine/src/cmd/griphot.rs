@@ -196,6 +196,14 @@ impl GripEdit {
         if self.hot.first().is_some_and(|(h, _)| super::curves::is_locked(s, *h)) {
             return Err(other("The object is on a locked layer."));
         }
+        let &(h, i) = self.hot.first().ok_or_else(|| other("no grip"))?;
+        // Continue / Baseline Dimension add a dimension from this one instead of editing it.
+        // Continue runs from the grip's own side; Baseline keeps its datum at the first origin.
+        if action.is_chain() {
+            let to = to.ok_or_else(|| other("Requires a point."))?;
+            s.chain_dimension(h, action.chain_from_first(i), to, action == GripAction::BaselineDimension)?;
+            return Ok(Step::Done);
+        }
         let (h, k) = self.acted(s, action, to, value).ok_or_else(|| other("That would make a degenerate object."))?;
         s.doc_mut()?.modify_entity(h, |e| e.kind = k)?;
         Ok(Step::Done)
@@ -371,7 +379,8 @@ impl Interactive for GripEdit {
                     GripAction::ToArc => ("Specify a point on the arc", Accept::POINT),
                     GripAction::Lengthen => ("Specify end point or length change", Accept::POINT_OR_NUMBER),
                     GripAction::Radius => ("Specify radius", Accept::POINT_OR_NUMBER),
-                    GripAction::RemoveVertex | GripAction::ToLine => ("", Accept::POINT),
+                    GripAction::ContinueDimension | GripAction::BaselineDimension => ("Specify second extension line origin", Accept::POINT),
+                    GripAction::RemoveVertex | GripAction::ToLine | GripAction::ResetTextPosition => ("", Accept::POINT),
                 };
                 Prompt::new(format!("{} {msg}", a.title()), accept).kw(&["eXit"]).base(base)
             }

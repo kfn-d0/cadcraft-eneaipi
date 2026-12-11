@@ -146,6 +146,7 @@ pub enum Icon {
     Area,
     List,
     PickAdd,
+    PickReplace,
     SelectObjects,
     QuickSelect,
     ZoomIn,
@@ -1125,6 +1126,11 @@ fn paint_constraints(pen: &Pen<'_>, icon: Icon, b: Color32, a: Color32, dim: boo
             pen.rect(3.0, 3.0, 11.0, 11.0, b);
             pen.la(17.0, 11.0, 17.0, 21.0);
             pen.la(12.0, 16.0, 22.0, 16.0);
+        }
+        PickReplace => {
+            // The same box with a "1": each pick replaces the selection.
+            pen.rect(3.0, 3.0, 11.0, 11.0, b);
+            pen.text(17.0, 16.0, "1", 14.0, a);
         }
         SelectObjects => {
             // A pointer picking an object box.

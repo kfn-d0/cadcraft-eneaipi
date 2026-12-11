@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::curves;
 use super::{CommandSpec, bad, bool_or, point_param, point_req, str_param, targets};
 
-use crate::grips::{GripAction, GripMode, grip_action, mode_matrix, stretch_grip};
+use crate::grips::{GripAction, GripMode, grip_action, grip_actions, mode_matrix, stretch_grip};
 use crate::{EngineError, Result, Session};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -23,7 +23,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("grip.mirror", "Grip Mirror", run_grip_mirror)
             .params("{handles?, base | baseHandle+index, to (second mirror point), copy?}"),
         CommandSpec::new("grip.option", "Grip Option", run_grip_option).params(
-            "{handle, index, option: addVertex|removeVertex|toArc|toLine|lengthen|radius, to? (point), value? (lengthen: length change; radius)}",
+            "{handle, index, option: addVertex|removeVertex|toArc|toLine|lengthen|radius|continueDimension|baselineDimension|resetTextPosition, to? (point), value? (lengthen: length change; radius)}",
         ),
         CommandSpec::new("grip", "Grip Edit", run_grip)
             .params("interactive: select grips, then the grip modes with [Base point/Copy/Undo/Reference/eXit]; JSON: use grip.stretch/move/rotate/scale/mirror")
@@ -65,17 +65,43 @@ fn stretch(s: &mut Session, cmd: &str, p: &Value) -> Result<Value> {
     }
     let d = s.doc_mut()?;
     for (o, k) in &mut edits {
-        // A dimension's text moved by its grip: with DIMTMOVE 0 the dimension line follows.
-        if let cadcraft_doc::EntityKind::Dimension(dm) = k
-            && let Some(cadcraft_doc::EntityKind::Dimension(old)) = d.entity(*o).map(|e| &e.kind)
-            && dm.text_mid != old.text_mid
+        if let EntityKind::Dimension(dm) = k
+            && let Some(EntityKind::Dimension(old)) = d.entity(*o).map(|e| &e.kind)
         {
-            let st = d.dim_style(&dm.style).cloned().unwrap_or_default().with_overrides(&dm.overrides);
-            st.follow_text(dm, d.header.f64("DIMSCALE", 1.0));
+            follow_dim_grip(d, old, dm);
         }
         d.modify_entity(*o, |e| e.kind = k.clone())?;
     }
     Ok(json!({ "handle": h.hex(), "handles": edits.iter().map(|(o, _)| o.hex()).collect::<Vec<_>>() }))
+}
+
+/// DIMTMOVE 0 keeps a user-placed dimension text on its dimension line: a grip that moved the
+/// text pulls the line after it, and one that moved the line takes the text along (by the line's
+/// perpendicular displacement). Other DIMTMOVE values leave the two independent.
+fn follow_dim_grip(d: &cadcraft_doc::Drawing, old: &cadcraft_doc::Dimension, dm: &mut cadcraft_doc::Dimension) {
+    let st = d.dim_style(&dm.style).cloned().unwrap_or_default().with_overrides(&dm.overrides);
+    if dm.text_mid != old.text_mid {
+        st.follow_text(dm, d.header.f64("DIMSCALE", 1.0));
+        return;
+    }
+    if st.text_move != 0 || !dm.user_text_pos || dm.defpt == old.defpt {
+        return;
+    }
+    let dir = match dm.kind {
+        cadcraft_doc::DimKind::Linear { rotation } => Vec2::from_angle(rotation),
+        cadcraft_doc::DimKind::Aligned => (dm.p14.xy() - dm.p13.xy()).normalized(),
+        _ => return,
+    };
+    if dir == Vec2::ZERO || !dir.is_finite() {
+        return;
+    }
+    let n = dir.perp();
+    let shift = (dm.defpt.xy() - old.defpt.xy()).dot(n);
+    if shift.is_finite() {
+        let at = dm.text_mid.xy() + n * shift;
+        dm.text_mid.x = at.x;
+        dm.text_mid.y = at.y;
+    }
 }
 
 /// Base point: `base`, or grip `index` of `baseHandle` (default: the first target).
@@ -130,7 +156,7 @@ fn run_grip_stretch(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// A multifunctional grip option (polyline Add/Remove Vertex, Convert to Arc/Line; line and arc
-/// Lengthen; arc Radius), as the grip menu runs it.
+/// Lengthen; arc Radius; dimension Continue/Baseline/Reset Text), as the grip menu runs it.
 fn run_grip_option(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "grip.option";
     let h = curves::handle_param(p, "handle").ok_or_else(|| bad(cmd, "`handle` is required"))?;
@@ -138,11 +164,21 @@ fn run_grip_option(s: &mut Session, p: &Value) -> Result<Value> {
     let action: GripAction = p
         .get("option")
         .and_then(|v| serde_json::from_value(v.clone()).ok())
-        .ok_or_else(|| bad(cmd, "`option` must be addVertex, removeVertex, toArc, toLine, lengthen or radius"))?;
+        .ok_or_else(|| bad(cmd, "`option` must be a grip option of this grip"))?;
     if curves::is_locked(s, h) {
         return Err(EngineError::Other("The object is on a locked layer.".into()));
     }
     let e = curves::entity(s, h)?;
+    // Continue / Baseline Dimension add a dimension; they are not an edit of this object.
+    if action.is_chain() {
+        let applies = grip_actions(&e.kind, i).contains(&action);
+        if !applies {
+            return Err(bad(cmd, "that option doesn't apply to this grip"));
+        }
+        let to = point_param(p, "to").ok_or_else(|| bad(cmd, "`to` (the second extension line origin) is required"))?;
+        let nh = s.chain_dimension(h, action.chain_from_first(i), to, action == GripAction::BaselineDimension)?;
+        return Ok(json!({ "handle": h.hex(), "dimension": nh.hex() }));
+    }
     let value = p.get("value").and_then(Value::as_f64);
     let k = grip_action(&e.kind, i, action, point_param(p, "to"), value)
         .ok_or_else(|| bad(cmd, "that option doesn't apply to this grip, or the result would be degenerate"))?;
@@ -212,7 +248,12 @@ pub(super) fn stretch_grips(s: &mut Session, hot: &[(Handle, usize)], others: &[
     let edits = stretched(s, hot, others, delta);
     let d = s.doc_mut()?;
     let mut out = Vec::new();
-    for (h, k) in edits {
+    for (h, mut k) in edits {
+        if let EntityKind::Dimension(dm) = &mut k
+            && let Some(EntityKind::Dimension(old)) = d.entity(h).map(|e| &e.kind)
+        {
+            follow_dim_grip(d, old, dm);
+        }
         if copy {
             let (Some(sp), Some(e)) = (d.space_of(h), d.entity(h).map(|e| (**e).clone())) else { continue };
             let nh = d.new_handle();

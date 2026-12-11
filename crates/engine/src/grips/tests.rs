@@ -2,8 +2,8 @@ use cadcraft_doc::{EntityKind, Handle};
 use cadcraft_geom::{Arc, Vec2};
 use serde_json::{Value, json};
 
-use super::{GripMode, stretch_grip};
-use crate::Session;
+use super::{GripAction, GripMode, grip_action, grip_actions, stretch_grip};
+use crate::{Input, Session};
 
 fn h(r: &Value) -> Handle {
     Handle::parse_hex(r["handle"].as_str().or_else(|| r["handles"][0].as_str()).unwrap()).unwrap()
@@ -257,4 +257,115 @@ fn grips_on_locked_layers_and_hostile_values() {
             }
         }
     }
+}
+
+/// A linear dimension's origin and line grips offer Continue / Baseline Dimension, its text grip
+/// Reset Text Position; Continue runs from the side of the grip, and the options work from the
+/// hot-grip prompt and the JSON `grip.option` alike.
+#[test]
+fn dimension_grip_options() {
+    let mut s = Session::new();
+    let d = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 2] })).unwrap());
+    for i in [0, 1, 2, 4] {
+        let a = grip_actions(&kind(&s, d), i);
+        assert!(a.contains(&GripAction::ContinueDimension) && a.contains(&GripAction::BaselineDimension), "{i}: {a:?}");
+        assert!(!a.contains(&GripAction::ResetTextPosition), "{i}: {a:?}");
+    }
+    assert_eq!(grip_actions(&kind(&s, d), 3), vec![GripAction::ResetTextPosition]);
+    assert!(grip_actions(&kind(&s, d), 5).is_empty());
+    // A radial dimension has no dimension line to continue: no chain options.
+    let r = h(&s.execute("circle", &json!({ "center": [40, 0], "radius": 5 })).unwrap());
+    let r = h(&s.execute("dimradius", &json!({ "handle": r.hex(), "at": [45, 3] })).unwrap());
+    assert!(!grip_actions(&kind(&s, r), 2).contains(&GripAction::ContinueDimension));
+
+    // Moving the text sets the user position; Reset puts it back.
+    s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 3, "to": [5, 5] })).unwrap();
+    assert!(matches!(kind(&s, d), EntityKind::Dimension(x) if x.user_text_pos));
+    let reset = grip_action(&kind(&s, d), 3, GripAction::ResetTextPosition, None, None);
+    assert!(matches!(reset, Some(EntityKind::Dimension(x)) if !x.user_text_pos));
+    s.start_grip_edit(&[(d, 3)]).unwrap();
+    assert!(s.prompt_text().contains("Reset"), "{}", s.prompt_text());
+    s.input(Input::Keyword("Reset".into())).unwrap();
+    assert!(s.running.is_none());
+    assert!(matches!(kind(&s, d), EntityKind::Dimension(x) if !x.user_text_pos));
+
+    // Continue from the first origin chains there; from the second, the other way.
+    s.start_grip_edit(&[(d, 0)]).unwrap();
+    s.input(Input::Keyword("Continue".into())).unwrap();
+    s.input(Input::Point(v(20.0, 0.0))).unwrap();
+    let next = s.last_dim.unwrap();
+    assert!(matches!(kind(&s, next), EntityKind::Dimension(x) if near(x.p13.xy(), 0.0, 0.0) && near(x.p14.xy(), 20.0, 0.0)));
+    s.start_grip_edit(&[(d, 1)]).unwrap();
+    s.input(Input::Keyword("Continue".into())).unwrap();
+    s.input(Input::Point(v(0.0, 30.0))).unwrap();
+    let next = s.last_dim.unwrap();
+    assert!(matches!(kind(&s, next), EntityKind::Dimension(x) if near(x.p13.xy(), 10.0, 0.0) && near(x.p14.xy(), 0.0, 30.0)));
+
+    // Baseline keeps its datum at the first origin, whichever grip started it.
+    s.start_grip_edit(&[(d, 1)]).unwrap();
+    s.input(Input::Keyword("Baseline".into())).unwrap();
+    s.input(Input::Point(v(0.0, 40.0))).unwrap();
+    let next = s.last_dim.unwrap();
+    assert!(matches!(kind(&s, next), EntityKind::Dimension(x) if near(x.p13.xy(), 0.0, 0.0) && near(x.p14.xy(), 0.0, 40.0)));
+
+    // The JSON form runs the same chain.
+    let r = s.execute("grip.option", &json!({ "handle": d.hex(), "index": 0, "option": "continueDimension", "to": [40, 0] })).unwrap();
+    let nh = Handle::parse_hex(r["dimension"].as_str().unwrap()).unwrap();
+    assert!(matches!(kind(&s, nh), EntityKind::Dimension(x) if near(x.p13.xy(), 0.0, 0.0) && near(x.p14.xy(), 40.0, 0.0)));
+}
+
+/// Moving an aligned dimension's extension origin keeps the signed offset of its dimension line.
+#[test]
+fn aligned_dimension_origin_grip_keeps_the_line_offset() {
+    let mut s = Session::new();
+    let d = h(&s.execute("dimaligned", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 2] })).unwrap());
+    let offset = |k: &EntityKind| match k {
+        EntityKind::Dimension(x) => {
+            let dir = (x.p14.xy() - x.p13.xy()).normalized();
+            (x.defpt.xy() - x.p13.xy()).dot(dir.perp())
+        }
+        k => panic!("not a dimension: {k:?}"),
+    };
+    let before = offset(&kind(&s, d));
+    assert!((before - 2.0).abs() < 1e-9, "{before}");
+    for (i, to) in [(0, v(0.0, 5.0)), (1, v(12.0, 3.0))] {
+        s.grip_edit(d, i, to, GripMode::Stretch).unwrap();
+        let after = offset(&kind(&s, d));
+        assert!((after - before).abs() < 1e-9, "grip {i}: {before} -> {after}");
+    }
+    // A rotated linear dimension keeps its line where it was placed: its direction doesn't move.
+    let l = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 2], "rotation": 0 })).unwrap());
+    s.grip_edit(l, 0, v(0.0, 5.0), GripMode::Stretch).unwrap();
+    assert!(matches!(kind(&s, l), EntityKind::Dimension(x) if (x.defpt.y - 2.0).abs() < 1e-9));
+}
+
+/// With DIMTMOVE 0 a user-placed dimension text moves with its dimension line when a line grip is
+/// dragged; with DIMTMOVE 1 it keeps its own place.
+#[test]
+fn moved_dimension_text_follows_the_dimension_line() {
+    let mut s = Session::new();
+    let d = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 2] })).unwrap());
+    // Move the text off the line: the text is the user's now.
+    s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 3, "to": [5, 5] })).unwrap();
+    let EntityKind::Dimension(before) = kind(&s, d) else { panic!() };
+    assert!(before.user_text_pos);
+    s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 4, "to": [0, 8] })).unwrap();
+    let EntityKind::Dimension(after) = kind(&s, d) else { panic!() };
+    let dir = (after.p14.xy() - after.p13.xy()).normalized();
+    let n = dir.perp();
+    let line = (after.defpt.xy() - before.defpt.xy()).dot(n);
+    let text = (after.text_mid.xy() - before.text_mid.xy()).dot(n);
+    assert!(line.abs() > 1.0, "the dimension line moved: {line}");
+    assert!((text - line).abs() < 1e-9, "text {text} vs line {line}");
+    assert!(((after.text_mid.xy() - before.text_mid.xy()).dot(dir)).abs() < 1e-9, "the text keeps its place along the line");
+
+    // DIMTMOVE 1: the text stays where the user put it.
+    let mut s = Session::new();
+    s.execute("setvar", &json!({ "name": "DIMTMOVE", "value": 1 })).unwrap();
+    let d = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 2] })).unwrap());
+    s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 3, "to": [5, 5] })).unwrap();
+    let EntityKind::Dimension(before) = kind(&s, d) else { panic!() };
+    s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 4, "to": [0, 8] })).unwrap();
+    let EntityKind::Dimension(after) = kind(&s, d) else { panic!() };
+    assert!(near(after.text_mid.xy(), before.text_mid.x, before.text_mid.y));
 }

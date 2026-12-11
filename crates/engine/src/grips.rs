@@ -4,7 +4,7 @@
 //! The UI calls [`Session::grip_edit`]; every edit runs through a `grip.*` command so it is
 //! undoable and reachable from scripts, the control channel and MCP.
 
-use cadcraft_doc::{DimKind, EntityKind, Handle, LwPolyline};
+use cadcraft_doc::{DimKind, Dimension, EntityKind, Handle, LwPolyline};
 use cadcraft_geom::{Arc, EPS, Mat3, Polyline, Vec2, Vec3, norm_angle};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -183,8 +183,15 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
         }
         EntityKind::Dimension(d) => {
             match index {
-                0 => set_xy(&mut d.p13, to),
-                1 => set_xy(&mut d.p14, to),
+                0 | 1 => {
+                    // An aligned dimension's line runs from origin to origin: moving one keeps
+                    // the line's signed offset from them, so it doesn't jump nearer or farther.
+                    let offset = if matches!(d.kind, DimKind::Aligned) { dim_line_offset(d) } else { None };
+                    set_xy(if index == 0 { &mut d.p13 } else { &mut d.p14 }, to);
+                    if let Some(off) = offset {
+                        set_dim_line_offset(d, off);
+                    }
+                }
                 // Either end of a linear or aligned dimension's line moves the line through `to`;
                 // the definition point stays on the second extension line, where it is drawn.
                 2 | 4 if d.dim_line_ends().is_some() => {
@@ -344,7 +351,28 @@ fn shift_params(e: &mut cadcraft_doc::Ellipse, by: f64) {
     }
 }
 
-/// A multifunctional grip option besides Stretch (the menu a polyline, line or arc grip shows).
+/// The signed perpendicular offset of a dimension's line from its extension origins (p13–p14),
+/// on the side `defpt` is on. `None` when the two origins coincide.
+fn dim_line_offset(d: &Dimension) -> Option<f64> {
+    let dir = (d.p14.xy() - d.p13.xy()).normalized();
+    if dir == Vec2::ZERO || !dir.is_finite() {
+        return None;
+    }
+    Some((d.defpt.xy() - d.p13.xy()).dot(dir.perp()))
+}
+
+/// Put `defpt` back at the signed `offset` from the extension-origin line, after an origin moved.
+fn set_dim_line_offset(d: &mut Dimension, offset: f64) {
+    let dir = (d.p14.xy() - d.p13.xy()).normalized();
+    if dir == Vec2::ZERO || !dir.is_finite() {
+        return;
+    }
+    let at = d.p13.xy() + dir.perp() * offset;
+    set_xy(&mut d.defpt, at);
+}
+
+/// A multifunctional grip option besides Stretch (the menu a polyline, line, arc or dimension
+/// grip shows).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GripAction {
@@ -360,6 +388,12 @@ pub enum GripAction {
     Lengthen,
     /// Arc midpoint: change the radius, keeping the center and angles.
     Radius,
+    /// Dimension: continue the chain from this dimension, on this grip's side.
+    ContinueDimension,
+    /// Dimension: start a baseline chain from this dimension.
+    BaselineDimension,
+    /// Dimension text: put the text back in its automatic place.
+    ResetTextPosition,
 }
 
 impl GripAction {
@@ -372,6 +406,9 @@ impl GripAction {
             GripAction::ToLine => "conVert to line",
             GripAction::Lengthen => "Lengthen",
             GripAction::Radius => "Radius",
+            GripAction::ContinueDimension => "Continue",
+            GripAction::BaselineDimension => "Baseline",
+            GripAction::ResetTextPosition => "Reset",
         }
     }
     /// The grip menu label.
@@ -383,6 +420,9 @@ impl GripAction {
             GripAction::ToLine => "Convert to Line",
             GripAction::Lengthen => "Lengthen",
             GripAction::Radius => "Radius",
+            GripAction::ContinueDimension => "Continue Dimension",
+            GripAction::BaselineDimension => "Baseline Dimension",
+            GripAction::ResetTextPosition => "Reset Text Position",
         }
     }
     /// The mode name on the command line ("** ADD VERTEX **").
@@ -394,17 +434,32 @@ impl GripAction {
             GripAction::ToLine => "** CONVERT TO LINE **",
             GripAction::Lengthen => "** LENGTHEN **",
             GripAction::Radius => "** RADIUS **",
+            GripAction::ContinueDimension => "** CONTINUE DIMENSION **",
+            GripAction::BaselineDimension => "** BASELINE DIMENSION **",
+            GripAction::ResetTextPosition => "** RESET TEXT POSITION **",
         }
     }
     /// Whether the option needs a point (or value); the others act at once.
     pub fn needs_point(self) -> bool {
-        !matches!(self, GripAction::RemoveVertex | GripAction::ToLine)
+        !matches!(self, GripAction::RemoveVertex | GripAction::ToLine | GripAction::ResetTextPosition)
+    }
+    /// Whether the option starts a DIMCONTINUE / DIMBASELINE chain: it adds a dimension rather
+    /// than editing this object, so the caller runs it through the chain command.
+    pub fn is_chain(self) -> bool {
+        matches!(self, GripAction::ContinueDimension | GripAction::BaselineDimension)
+    }
+    /// For a chain option on grip `index`: whether it runs from the dimension's first origin.
+    /// Grips 0 and 4 sit on the first extension line, 1 and 2 on the second; DIMBASELINE keeps
+    /// its datum at the first origin.
+    pub fn chain_from_first(self, index: usize) -> bool {
+        self == GripAction::ContinueDimension && matches!(index, 0 | 4)
     }
 }
 
 /// The multifunctional options of grip `index` of `kind` (empty when it has only Stretch):
 /// polyline vertices Add/Remove Vertex, polyline segment midpoints Add Vertex and Convert to
-/// Arc/Line, line and arc ends Lengthen, the arc midpoint Radius.
+/// Arc/Line, line and arc ends Lengthen, the arc midpoint Radius; a linear or aligned dimension
+/// continues or baselines from its origin and line grips and resets its text from the text grip.
 pub fn grip_actions(kind: &EntityKind, index: usize) -> Vec<GripAction> {
     match kind {
         EntityKind::LwPolyline(p) => match poly_grip(p, index) {
@@ -419,6 +474,12 @@ pub fn grip_actions(kind: &EntityKind, index: usize) -> Vec<GripAction> {
         EntityKind::Line(_) if index == 0 || index == 2 => vec![GripAction::Lengthen],
         EntityKind::Arc(_) if index == 0 || index == 2 => vec![GripAction::Lengthen],
         EntityKind::Arc(_) if index == 1 => vec![GripAction::Radius],
+        EntityKind::Dimension(d) if matches!(d.kind, DimKind::Linear { .. } | DimKind::Aligned) => match index {
+            // Extension origins and the ends of the dimension line.
+            0 | 1 | 2 | 4 => vec![GripAction::ContinueDimension, GripAction::BaselineDimension],
+            3 => vec![GripAction::ResetTextPosition],
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     }
 }
@@ -427,7 +488,8 @@ pub fn grip_actions(kind: &EntityKind, index: usize) -> Vec<GripAction> {
 /// (Add Vertex: the new vertex; Convert to Arc: a point on the arc; Lengthen: the new end,
 /// projected onto the object; Radius: a point on the new circle) or the typed `value` (Lengthen:
 /// the change in length; Radius: the new radius). `None` when the option doesn't apply or the
-/// result would be degenerate.
+/// result would be degenerate, and for the chain options ([`GripAction::is_chain`]), which add a
+/// dimension instead of editing this one.
 pub fn grip_action(kind: &EntityKind, index: usize, action: GripAction, to: Option<Vec2>, value: Option<f64>) -> Option<EntityKind> {
     if !grip_actions(kind, index).contains(&action) || to.is_some_and(|p| !p.is_finite()) || value.is_some_and(|v| !v.is_finite()) {
         return None;
@@ -522,6 +584,10 @@ pub fn grip_action(kind: &EntityKind, index: usize, action: GripAction, to: Opti
                 return None;
             }
             a.radius = r;
+        }
+        (EntityKind::Dimension(d), GripAction::ResetTextPosition) => {
+            d.user_text_pos = false;
+            d.block = None;
         }
         _ => return None,
     }

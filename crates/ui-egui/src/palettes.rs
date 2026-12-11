@@ -754,6 +754,7 @@ fn properties_header(app: &mut CadApp, ui: &mut egui::Ui) {
     };
     let mut run: Option<(&str, Value)> = None;
     let mut start: Option<&str> = None;
+    let mut pickadd_toggled = false;
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         ui.spacing_mut().item_spacing = vec2(3.0, 0.0);
@@ -774,8 +775,11 @@ fn properties_header(app: &mut CadApp, ui: &mut egui::Ui) {
         } else {
             crate::tl!("Toggle PICKADD (off: each pick replaces the selection)")
         };
-        if icons::button(ui, Icon::PickAdd, 22.0, tip, pickadd).clicked() {
+        // The box with a plus while picks add; a "1" while each pick replaces the selection.
+        let icon = if pickadd { Icon::PickAdd } else { Icon::PickReplace };
+        if icons::button(ui, icon, 22.0, tip, pickadd).clicked() {
             run = Some(("setvar", json!({ "name": "PICKADD", "value": i32::from(!pickadd) })));
+            pickadd_toggled = true;
         }
         if icons::button(ui, Icon::SelectObjects, 22.0, crate::tl!("Select Objects"), false).clicked() {
             start = Some("select");
@@ -785,7 +789,14 @@ fn properties_header(app: &mut CadApp, ui: &mut egui::Ui) {
         }
     });
     if let Some((c, p)) = run {
-        let _ = app.run(c, p);
+        let ok = app.run(c, p).is_ok();
+        if pickadd_toggled && ok {
+            if pickadd {
+                app.session.echo(crate::tl!("PICKADD off: each pick replaces the selection"));
+            } else {
+                app.session.echo(crate::tl!("PICKADD on: picks add to the selection"));
+            }
+        }
     }
     if let Some(c) = start {
         app.start(c);

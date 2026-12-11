@@ -181,37 +181,7 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
             // A multiline attribute is drawn from its multiline text: it moves too.
             a.transform_multiline(&Mat3::translate(delta));
         }
-        EntityKind::Dimension(d) => {
-            match index {
-                0 | 1 => {
-                    // An aligned dimension's line runs from origin to origin: moving one keeps
-                    // the line's signed offset from them, so it doesn't jump nearer or farther.
-                    let offset = if matches!(d.kind, DimKind::Aligned) { dim_line_offset(d) } else { None };
-                    set_xy(if index == 0 { &mut d.p13 } else { &mut d.p14 }, to);
-                    if let Some(off) = offset {
-                        set_dim_line_offset(d, off);
-                    }
-                }
-                // Either end of a linear or aligned dimension's line moves the line through `to`;
-                // the definition point stays on the second extension line, where it is drawn.
-                2 | 4 if d.dim_line_ends().is_some() => {
-                    let on = d.dim_line_foot(d.p14.xy(), to)?;
-                    set_xy(&mut d.defpt, on);
-                }
-                4 => return None,
-                2 => {
-                    set_xy(&mut d.defpt, to);
-                    if matches!(d.kind, DimKind::Radius | DimKind::Diameter) {
-                        d.user_text_pos = false;
-                    }
-                }
-                _ => {
-                    set_xy(&mut d.text_mid, to);
-                    d.user_text_pos = true;
-                }
-            }
-            d.block = None;
-        }
+        EntityKind::Dimension(d) => stretch_dimension_grip(d, index, to)?,
         EntityKind::Leader(l) => set_xy(l.vertices.get_mut(index)?, to),
         EntityKind::MLine(m) => set_xy(&mut m.vertices.get_mut(index)?.p, to),
         EntityKind::MLeader(m) => {
@@ -261,6 +231,41 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
         EntityKind::Unknown(_) => return None,
     }
     Some(k)
+}
+
+/// Stretch grip `index` of dimension `d` to `to` (the Dimension arm of [`stretch_grip`]).
+/// `None` when the grip does not exist or the result would be degenerate.
+fn stretch_dimension_grip(d: &mut Dimension, index: usize, to: Vec2) -> Option<()> {
+    match index {
+        0 | 1 => {
+            // An aligned dimension's line runs from origin to origin: moving one keeps
+            // the line's signed offset from them, so it doesn't jump nearer or farther.
+            let offset = if matches!(d.kind, DimKind::Aligned) { dim_line_offset(d) } else { None };
+            set_xy(if index == 0 { &mut d.p13 } else { &mut d.p14 }, to);
+            if let Some(off) = offset {
+                set_dim_line_offset(d, off);
+            }
+        }
+        // Either end of a linear or aligned dimension's line moves the line through `to`;
+        // the definition point stays on the second extension line, where it is drawn.
+        2 | 4 if d.dim_line_ends().is_some() => {
+            let on = d.dim_line_foot(d.p14.xy(), to)?;
+            set_xy(&mut d.defpt, on);
+        }
+        4 => return None,
+        2 => {
+            set_xy(&mut d.defpt, to);
+            if matches!(d.kind, DimKind::Radius | DimKind::Diameter) {
+                d.user_text_pos = false;
+            }
+        }
+        _ => {
+            set_xy(&mut d.text_mid, to);
+            d.user_text_pos = true;
+        }
+    }
+    d.block = None;
+    Some(())
 }
 
 fn stretch_arc(kind: &EntityKind, arc: &cadcraft_doc::Arc, index: usize, to: Vec2, delta: Vec2) -> Option<EntityKind> {

@@ -322,16 +322,17 @@ fn aligned_dimension_origin_grip_keeps_the_line_offset() {
     let offset = |k: &EntityKind| match k {
         EntityKind::Dimension(x) => {
             let dir = (x.p14.xy() - x.p13.xy()).normalized();
-            (x.defpt.xy() - x.p13.xy()).dot(dir.perp())
+            ((x.defpt.xy() - x.p14.xy()).dot(dir.perp()), (x.defpt.xy() - x.p14.xy()).dot(dir))
         }
         k => panic!("not a dimension: {k:?}"),
     };
-    let before = offset(&kind(&s, d));
+    let before = offset(&kind(&s, d)).0;
     assert!((before - 2.0).abs() < 1e-9, "{before}");
     for (i, to) in [(0, v(0.0, 5.0)), (1, v(12.0, 3.0))] {
         s.grip_edit(d, i, to, GripMode::Stretch).unwrap();
-        let after = offset(&kind(&s, d));
+        let (after, along) = offset(&kind(&s, d));
         assert!((after - before).abs() < 1e-9, "grip {i}: {before} -> {after}");
+        assert!(along.abs() < 1e-9, "grip {i}: defpt stays on the second extension line ({along})");
     }
     // A rotated linear dimension keeps its line where it was placed: its direction doesn't move.
     let l = h(&s.execute("dimlinear", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [5, 2], "rotation": 0 })).unwrap());
@@ -368,4 +369,22 @@ fn moved_dimension_text_follows_the_dimension_line() {
     s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 4, "to": [0, 8] })).unwrap();
     let EntityKind::Dimension(after) = kind(&s, d) else { panic!() };
     assert!(near(after.text_mid.xy(), before.text_mid.x, before.text_mid.y));
+}
+
+/// Moving an aligned dimension's extension origin changes `defpt` (the line keeps its offset)
+/// and the line's direction, but it is not a drag of the dimension line: a text the user placed
+/// must stay where it is.
+#[test]
+fn aligned_origin_grip_leaves_the_moved_text_alone() {
+    let mut s = Session::new();
+    let d = h(&s.execute("dimaligned", &json!({ "p1": [0, 0], "p2": [10, 0], "at": [10, 2] })).unwrap());
+    // Place the text by hand: it is the user's.
+    s.execute("grip.stretch", &json!({ "handle": d.hex(), "index": 3, "to": [5, 5] })).unwrap();
+    let EntityKind::Dimension(before) = kind(&s, d) else { panic!() };
+    assert!(before.user_text_pos);
+    // The second origin moves: p14 changes and the line's direction with it.
+    s.grip_edit(d, 1, v(10.0, 10.0), GripMode::Stretch).unwrap();
+    let EntityKind::Dimension(after) = kind(&s, d) else { panic!() };
+    assert!(!near(after.p14.xy(), before.p14.xy().x, before.p14.xy().y), "the origin moved");
+    assert!(near(after.text_mid.xy(), before.text_mid.x, before.text_mid.y), "text {:?} -> {:?}", before.text_mid, after.text_mid);
 }

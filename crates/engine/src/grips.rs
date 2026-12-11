@@ -358,16 +358,17 @@ fn dim_line_offset(d: &Dimension) -> Option<f64> {
     if dir == Vec2::ZERO || !dir.is_finite() {
         return None;
     }
-    Some((d.defpt.xy() - d.p13.xy()).dot(dir.perp()))
+    Some((d.defpt.xy() - d.p14.xy()).dot(dir.perp()))
 }
 
 /// Put `defpt` back at the signed `offset` from the extension-origin line, after an origin moved.
+/// It stays on the second extension line, as the dimension is drawn.
 fn set_dim_line_offset(d: &mut Dimension, offset: f64) {
     let dir = (d.p14.xy() - d.p13.xy()).normalized();
     if dir == Vec2::ZERO || !dir.is_finite() {
         return;
     }
-    let at = d.p13.xy() + dir.perp() * offset;
+    let at = d.p14.xy() + dir.perp() * offset;
     set_xy(&mut d.defpt, at);
 }
 

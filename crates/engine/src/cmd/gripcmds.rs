@@ -76,15 +76,16 @@ fn stretch(s: &mut Session, cmd: &str, p: &Value) -> Result<Value> {
 }
 
 /// DIMTMOVE 0 keeps a user-placed dimension text on its dimension line: a grip that moved the
-/// text pulls the line after it, and one that moved the line takes the text along (by the line's
-/// perpendicular displacement). Other DIMTMOVE values leave the two independent.
+/// text pulls the line after it, and one that moved the line itself (its 2/4 grips leave p13 and
+/// p14 alone) takes the text along by the line's perpendicular displacement. Other DIMTMOVE
+/// values leave the two independent.
 fn follow_dim_grip(d: &cadcraft_doc::Drawing, old: &cadcraft_doc::Dimension, dm: &mut cadcraft_doc::Dimension) {
     let st = d.dim_style(&dm.style).cloned().unwrap_or_default().with_overrides(&dm.overrides);
     if dm.text_mid != old.text_mid {
         st.follow_text(dm, d.header.f64("DIMSCALE", 1.0));
         return;
     }
-    if st.text_move != 0 || !dm.user_text_pos || dm.defpt == old.defpt {
+    if st.text_move != 0 || !dm.user_text_pos || dm.defpt == old.defpt || dm.p13 != old.p13 || dm.p14 != old.p14 {
         return;
     }
     let dir = match dm.kind {

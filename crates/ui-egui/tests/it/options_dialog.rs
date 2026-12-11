@@ -274,3 +274,19 @@ fn reset_brings_back_hidden_menu_bar_toolbar_and_status_bar() {
     assert_eq!(a.ui.show_command_line, d.show_command_line);
     assert_eq!(a.ui.show_palettes, d.show_palettes);
 }
+
+/// A profile saved before the selection defaults revision with PICKADD off (often a stray click on
+/// the Properties palette's toggle) loads with picks adding to the selection again; one saved
+/// since keeps PICKADD off when the user turns it off.
+#[test]
+fn an_old_profile_with_pickadd_off_adds_to_the_selection_again_once() {
+    let mut a = app();
+    a.load_profile(r#"{"version": 1, "sysvars": {"PICKADD": 0, "PICKBOX": 6}}"#);
+    assert!(a.session.settings.pickadd, "picks add to the selection again");
+    assert_eq!(a.session.settings.pickbox, 6.0, "the other variables still load");
+
+    a.run("options", json!({"PICKADD": 0})).unwrap();
+    let mut b = app();
+    b.load_profile(&a.profile_json());
+    assert!(!b.session.settings.pickadd, "a choice saved since stays");
+}

@@ -185,6 +185,13 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
             match index {
                 0 => set_xy(&mut d.p13, to),
                 1 => set_xy(&mut d.p14, to),
+                // Either end of a linear or aligned dimension's line moves the line through `to`;
+                // the definition point stays on the second extension line, where it is drawn.
+                2 | 4 if d.dim_line_ends().is_some() => {
+                    let on = d.dim_line_foot(d.p14.xy(), to)?;
+                    set_xy(&mut d.defpt, on);
+                }
+                4 => return None,
                 2 => {
                     set_xy(&mut d.defpt, to);
                     if matches!(d.kind, DimKind::Radius | DimKind::Diameter) {

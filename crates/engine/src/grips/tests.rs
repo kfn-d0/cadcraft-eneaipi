@@ -144,8 +144,17 @@ fn spline_text_insert_and_dimension_grips() {
     assert!(matches!(kind(&s, ins), EntityKind::Insert(x) if near(x.insert.xy(), 6.0, 7.0)));
 
     let d = h(&s.execute("dimlinear", &json!({"p1": [0, 0], "p2": [10, 0], "at": [5, 2]})).unwrap());
+    // A grip at each end of the dimension line, on its extension line; either one moves the line
+    // and both stay at the ends.
     let g = s.grips_of(d).unwrap();
-    assert_eq!(g.len(), 4);
+    assert_eq!(g.len(), 5);
+    assert!(near(g[2], 10.0, 2.0) && near(g[4], 0.0, 2.0), "{g:?}");
+    s.grip_edit(d, 4, v(3.0, 5.0), GripMode::Stretch).unwrap();
+    let g = s.grips_of(d).unwrap();
+    assert!(near(g[2], 10.0, 5.0) && near(g[4], 0.0, 5.0), "{g:?}");
+    s.grip_edit(d, 2, v(7.0, -1.0), GripMode::Stretch).unwrap();
+    let g = s.grips_of(d).unwrap();
+    assert!(near(g[2], 10.0, -1.0) && near(g[4], 0.0, -1.0), "{g:?}");
     s.grip_edit(d, 3, v(5.0, 6.0), GripMode::Stretch).unwrap();
     assert!(matches!(kind(&s, d), EntityKind::Dimension(x) if x.user_text_pos && near(x.text_mid.xy(), 5.0, 6.0)));
     s.grip_edit(d, 1, v(12.0, 0.0), GripMode::Stretch).unwrap();

@@ -165,6 +165,12 @@ pub struct UiOptions {
 /// prompt has options ([`UiOptions::default`]).
 const RIGHT_CLICK_DEFAULTS: u64 = 2;
 
+/// The revision of the selection defaults a saved profile was written with: 1 since a profile
+/// that turned PICKADD off before then gets it back on once (picks add to the selection, Shift
+/// removes), since an accidental click on the Properties palette's toggle left users having to
+/// hold Shift to select more than one object.
+const SELECTION_DEFAULTS: u64 = 1;
+
 impl Default for UiOptions {
     fn default() -> Self {
         UiOptions {
@@ -501,6 +507,8 @@ impl CadApp {
             "timeSensitiveRightClick": self.options.time_sensitive_right_click,
             // Marks a profile written with the right-click defaults below ([`RIGHT_CLICK_DEFAULTS`]).
             "rightClickDefaults": RIGHT_CLICK_DEFAULTS,
+            // Marks a profile written with the selection defaults ([`SELECTION_DEFAULTS`]).
+            "selectionDefaults": SELECTION_DEFAULTS,
             "rightClickDuration": self.options.right_click_hold_ms,
             "rightClickDefault": self.options.right_click_default.as_str(),
             "rightClickEdit": self.options.right_click_edit.as_str(),
@@ -520,6 +528,12 @@ impl CadApp {
         let Ok(v) = serde_json::from_str::<Value>(json) else { return };
         if let Some(vars) = v.get("sysvars") {
             cadcraft_engine::cmd::options::restore(&mut self.session, vars);
+        }
+        // A profile saved before the selection defaults revision keeps everything but PICKADD,
+        // which goes back to on once; the profile saved next carries the marker, and a later
+        // choice to turn it off is kept.
+        if v.get("selectionDefaults").and_then(Value::as_u64).unwrap_or(0) < SELECTION_DEFAULTS {
+            self.session.settings.pickadd = true;
         }
         // The user's aliases (ALIASEDIT) are settings, not drawing data; a malformed section is
         // skipped by the engine without touching the aliases already in use.

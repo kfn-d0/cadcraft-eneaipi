@@ -630,7 +630,12 @@ impl EntityKind {
             EntityKind::MText(t) => vec![t.insert.xy()],
             EntityKind::AttDef(a) => vec![a.text.justify_point()],
             EntityKind::Insert(i) => std::iter::once(i.insert.xy()).chain(i.grip_attribs().map(|(_, a)| a.text.justify_point())).collect(),
-            EntityKind::Dimension(d) => vec![d.p13.xy(), d.p14.xy(), d.defpt.xy(), d.text_mid.xy()],
+            // A linear or aligned dimension has a grip at each end of its dimension line (2 on the
+            // second extension line, 4 on the first); both move the line.
+            EntityKind::Dimension(d) => match d.dim_line_ends() {
+                Some((f1, f2)) => vec![d.p13.xy(), d.p14.xy(), f2, d.text_mid.xy(), f1],
+                None => vec![d.p13.xy(), d.p14.xy(), d.defpt.xy(), d.text_mid.xy()],
+            },
             EntityKind::MLine(m) => m.points(),
             EntityKind::Leader(l) => l.vertices.iter().map(|v| v.xy()).collect(),
             EntityKind::MLeader(m) => m.leaders.iter().flat_map(|l| l.iter().map(|v| v.xy())).chain(std::iter::once(m.landing.xy())).collect(),

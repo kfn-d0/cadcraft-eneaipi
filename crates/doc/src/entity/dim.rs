@@ -69,6 +69,32 @@ pub struct Dimension {
     pub marks: DimMarks,
 }
 
+impl Dimension {
+    /// Where the extension line from `point` meets a linear or aligned dimension's line when that
+    /// line passes through `on` (as drawn: perpendicular, or along DIMEDIT Oblique's angle). None
+    /// for the other kinds.
+    pub fn dim_line_foot(&self, point: Vec2, on: Vec2) -> Option<Vec2> {
+        let direction = match self.kind {
+            DimKind::Linear { rotation } => Vec2::from_angle(rotation),
+            DimKind::Aligned => (self.p14.xy() - self.p13.xy()).normalized(),
+            _ => return None,
+        };
+        let direction = if direction == Vec2::ZERO || !direction.is_finite() { Vec2::X } else { direction };
+        let oblique = self.marks.oblique.map(Vec2::from_angle).filter(|axis| axis.is_finite() && axis.cross(direction).abs() > 1e-6);
+        Some(match oblique {
+            Some(axis) => point + axis * ((on - point).cross(direction) / axis.cross(direction)),
+            None => on + direction * (point - on).dot(direction),
+        })
+    }
+
+    /// The two ends of a linear or aligned dimension's line, on the first and second extension
+    /// lines: where its two dimension-line grips sit. None for the other kinds.
+    pub fn dim_line_ends(&self) -> Option<(Vec2, Vec2)> {
+        let on = self.defpt.xy();
+        Some((self.dim_line_foot(self.p13.xy(), on)?, self.dim_line_foot(self.p14.xy(), on)?))
+    }
+}
+
 /// What dimension edits add to a dimension's drawing: DIMEDIT Oblique, DIMJOGLINE, DIMJOGGED,
 /// DIMBREAK and DIMINSPECT.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

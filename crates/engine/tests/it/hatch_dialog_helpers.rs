@@ -147,8 +147,8 @@ fn h(hex: &str) -> Handle {
 fn solid_hatch_corner_resizes_about_the_opposite_corner() {
     let mut s = Session::new();
     rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
-    s.execute("hatch", &json!({"points":[[5,5]], "pattern":"SOLID"})).unwrap();
-    let kind = EntityKind::Hatch(hatch(&s, &last(&s)));
+    let h = handle(&s.execute("hatch", &json!({"points":[[5,5]], "pattern":"SOLID"})).unwrap());
+    let kind = EntityKind::Hatch(hatch(&s, &h));
     for size in [5.0, 20.0] {
         let corner = Vec2::new(size, size);
         let resized = cadcraft_engine::grips::stretch_grip(&kind, 3, corner).expect("resized");

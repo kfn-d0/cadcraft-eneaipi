@@ -204,7 +204,12 @@ mod tests {
         assert_eq!(built.list.verts, sync.verts);
         let Some(mesh) = built.mesh else { panic!("no mesh") };
         assert_eq!(mesh.bg, Rgb(0, 0, 0));
-        assert!(mesh.data.line_vertices() >= 2);
+        let origin = crate::gpu::choose_origin(&sync.bounds, Vec2::ZERO, 20.0);
+        let expected = crate::gpu::drawing_mesh(&sync, origin, mesh.bg, false);
+        assert_eq!(mesh.origin, origin);
+        assert_eq!(mesh.data.line_vertices(), 0);
+        assert_eq!(mesh.data.quad_instances(), 1, "one antialiased line");
+        assert_eq!(mesh.data.quads, expected.quads);
     }
 
     #[test]

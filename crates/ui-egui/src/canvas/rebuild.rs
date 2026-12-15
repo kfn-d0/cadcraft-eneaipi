@@ -113,7 +113,7 @@ fn run(req: Request) -> Option<Built> {
             let t1 = crate::now_ms();
             let origin = crate::gpu::choose_origin(&list.bounds, m.view_center, m.view_height);
             let bg = if list.sheet.is_some() { m.paper_bg } else { m.model_bg };
-            let mut data = crate::gpu::build_mesh(&list, origin, bg, m.lwdisplay);
+            let mut data = crate::gpu::drawing_mesh(&list, origin, bg, m.lwdisplay);
             if req.opts.cancelled() {
                 return None;
             }

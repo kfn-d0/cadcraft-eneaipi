@@ -181,10 +181,21 @@ fn premultiplied(c: Rgb, a: u8) -> [u8; 4] {
 
 /// Convert a display list into vertex data relative to `origin`, colours resolved against `bg`.
 pub fn build_mesh(list: &DisplayList, origin: Vec2, bg: Rgb, lwdisplay: bool) -> MeshData {
+    mesh_data(list, origin, bg, lwdisplay, false)
+}
+
+/// Hairlines in the drawing use pixel coverage. Transient drag meshes can use the
+/// cheaper hardware lines, which may drop segments shorter than a device pixel.
+pub fn drawing_mesh(list: &DisplayList, origin: Vec2, bg: Rgb, lwdisplay: bool) -> MeshData {
+    mesh_data(list, origin, bg, lwdisplay, true)
+}
+
+fn mesh_data(list: &DisplayList, origin: Vec2, bg: Rgb, lwdisplay: bool, smooth: bool) -> MeshData {
+    let n = list.segment_count();
     let mut m = MeshData {
-        lines: Vec::with_capacity(list.segment_count().saturating_mul(2 * VERTEX_SIZE)),
+        lines: Vec::with_capacity(if smooth { 0 } else { n.saturating_mul(2 * VERTEX_SIZE) }),
         tris: Vec::with_capacity(list.tris.len().saturating_mul(VERTEX_SIZE)),
-        quads: Vec::new(),
+        quads: Vec::with_capacity(if smooth { n.saturating_mul(INSTANCE_SIZE) } else { 0 }),
         breaks: Vec::new(),
         uploaded: None,
     };
@@ -192,7 +203,7 @@ pub fn build_mesh(list: &DisplayList, origin: Vec2, bg: Rgb, lwdisplay: bool) ->
         let col = premultiplied(prim.display_rgb(bg), prim.alpha());
         let pts = list.points(prim);
         match prim.kind {
-            Kind::Polyline => match wide_width(prim.lw, lwdisplay) {
+            Kind::Polyline => match wide_width(prim.lw, lwdisplay).or(smooth.then_some(1.0)) {
                 Some(w) => {
                     for s in pts.windows(2) {
                         if let [a, b] = s {
@@ -307,7 +318,11 @@ pub fn choose_origin(bounds: &Bounds2, view_center: Vec2, view_height: f64) -> V
     {
         return if bounds.is_empty() { Vec2::ZERO } else { bounds.center() };
     }
-    let step = view_height * 64.0;
+    // Stay on one grid across small zoom steps so the same mesh remains usable.
+    let step = 2.0_f64.powf(view_height.log2().floor()) * 64.0;
+    if !step.is_finite() || step <= 0.0 {
+        return view_center;
+    }
     Vec2::new((view_center.x / step).round() * step, (view_center.y / step).round() * step)
 }
 
@@ -423,6 +438,7 @@ struct VOut {
     @location(0) color: vec4<f32>,
     // Device pixels along a wide line from its start (dashing).
     @location(1) along: f32,
+    @location(2) edge: vec2<f32>,
 };
 
 fn to_px(p: vec2<f32>) -> vec2<f32> {
@@ -452,6 +468,7 @@ fn vs_line(@location(0) pos: vec2<f32>, @location(1) color: vec4<f32>) -> VOut {
     o.pos = px_to_clip(to_px(pos));
     o.color = out_color(color);
     o.along = 0.0;
+    o.edge = vec2<f32>(0.0, 1.0);
     return o;
 }
 
@@ -479,7 +496,9 @@ fn vs_quad(
     let s = select(-1.0, 1.0, vi == 2u || vi == 3u || vi == 5u);
     let along = mix(pa - dir * hw, pb + dir * hw, t);
     var o: VOut;
-    o.pos = px_to_clip(along + n * hw * s);
+    let radius = hw + 0.5;
+    o.pos = px_to_clip(along + n * radius * s);
+    o.edge = vec2<f32>(radius * s, radius);
     o.color = out_color(color);
     o.along = start * view.a.z + mix(-hw, len + hw, t);
     return o;
@@ -493,7 +512,7 @@ fn fs_main(v: VOut) -> @location(0) vec4<f32> {
             discard;
         }
     }
-    return v.color;
+    return v.color * clamp(v.edge.y - abs(v.edge.x), 0.0, 1.0);
 }
 "#;
 
@@ -895,6 +914,13 @@ mod tests {
     }
 
     #[test]
+    fn drawing_hairlines_cover_short_segments() {
+        let m = drawing_mesh(&list(), Vec2::ZERO, Rgb(0, 0, 0), false);
+        assert_eq!(m.line_vertices(), 0);
+        assert_eq!(m.quad_instances(), 3, "two strokes and one point");
+    }
+
+    #[test]
     fn mesh_counts_and_precision() {
         let l = list();
         let origin = Vec2::new(1e6, 1e6);
@@ -965,6 +991,7 @@ mod tests {
         let b = Bounds2::new(Vec2::new(0.0, 0.0), Vec2::new(1e6, 1e6));
         assert_eq!(choose_origin(&b, Vec2::new(10.0, 10.0), 1e5), b.center());
         let o = choose_origin(&b, Vec2::new(123_456.7, 654_321.2), 1.0);
+        assert_eq!(choose_origin(&b, Vec2::new(123_456.7, 654_321.2), 1.2), o);
         assert!((o.x - 123_456.7).abs() <= 32.0 && (o.y - 654_321.2).abs() <= 32.0);
         assert_eq!(choose_origin(&Bounds2::EMPTY, Vec2::new(1.0, 1.0), 1.0), Vec2::ZERO);
         assert_eq!(choose_origin(&b, Vec2::new(f64::NAN, 0.0), 1.0), b.center());

@@ -52,7 +52,8 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
     // An object is an edge when it is one of `edges.only` (all of them: `None`). A trim leaves
     // its first piece under the object's handle and the others under new ones, so only the first
     // stays one of the picked edges, as in a run of trims on the drawing itself.
-    let is_edge = |h: &Handle| edges.only.is_none_or(|es| es.contains(h));
+    let selected = edges.only.filter(|hs| hs.len() > 16).map(|hs| hs.iter().copied().collect::<std::collections::HashSet<_>>());
+    let is_edge = |h: &Handle| selected.as_ref().map_or_else(|| edges.only.is_none_or(|es| es.contains(h)), |set| set.contains(h));
     let frozen = s.state().map(|st| st.viewport_frozen().to_vec()).unwrap_or_default();
     let mut budget = MAX_BLOCK_EDGE_OBJECTS;
     for e in store.iter() {
@@ -519,10 +520,32 @@ fn trim_polyline(p: &cadcraft_doc::LwPolyline, cut: &[Segment], pick: Vec2, itse
     // The pick's length along the polyline and the segment it is on.
     let (mut tp, mut k) = (0.0, 0);
     let mut best = f64::INFINITY;
+    // Index finite cutting segments once for long polylines. Keep the intersection
+    // routine's endpoint tolerance, including on very long implied edges.
+    let envelope = |seg: &Segment| {
+        let b = seg.bounds();
+        let pad = 1e-8 * (1.0 + b.width().max(b.height()).max(b.min.len()).max(b.max.len()));
+        let b = b.expand(pad);
+        rstar::primitives::Rectangle::from_corners([b.min.x, b.min.y], [b.max.x, b.max.y])
+    };
+    let index = (segs.len() >= 16 && cut.len() >= 64).then(|| {
+        use rstar::primitives::GeomWithData;
+        rstar::RTree::bulk_load(cut.iter().map(|c| GeomWithData::new(envelope(c), c)).collect())
+    });
     for (i, s) in segs.iter().enumerate() {
         let len = s.len();
-        for x in cut.iter().flat_map(|c| intersect_ext(s, c, false)) {
-            ts.push(acc + param_on(s, x) * len);
+        let mut record = |c: &Segment| {
+            for x in intersect_ext(s, c, false) {
+                ts.push(acc + param_on(s, x) * len);
+            }
+        };
+        if let Some(tree) = &index {
+            use rstar::RTreeObject;
+            for item in tree.locate_in_envelope_intersecting(&envelope(s).envelope()) {
+                record(item.data);
+            }
+        } else {
+            cut.iter().for_each(record);
         }
         let c = s.closest(pick);
         if c.dist(pick) < best {

@@ -4820,6 +4820,17 @@ fn pdf_strokes_each_transparent_primitive_inside_a_block() {
 }
 
 #[test]
+fn numeric_table_cells_show_the_saved_value_when_text_is_empty() {
+    let dxf = "0\nSECTION\n2\nENTITIES\n0\nACAD_TABLE\n100\nAcDbTable\n91\n1\n92\n2\n\
+        171\n1\n301\nCELL_VALUE\n90\n2\n140\n42.5\n304\nACVALUE_END\n\
+        171\n1\n301\nCELL_VALUE\n90\n1\n91\n7\n304\nACVALUE_END\n0\nENDSEC\n0\nEOF\n";
+    let d = read_dxf(dxf.as_bytes()).unwrap();
+    let t = first(&d, |k| if let EntityKind::Table(x) = k { Some(x.clone()) } else { None });
+    assert_eq!(t.cells[0][0].text, "42.5");
+    assert_eq!(t.cells[0][1].text, "7");
+}
+
+#[test]
 fn foreign_table_reads_cell_text_height_and_keeps_style_scale() {
     // A table from another writer: no CADCraft xdata; cell 1 sets 140 before its value block
     // (the cell's text height), cell 2 only has a 140 inside the value block (a number).

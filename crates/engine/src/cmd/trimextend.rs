@@ -557,7 +557,7 @@ impl Interactive for TrimM {
         self.cut.take();
         let quick = quick_mode(s);
         let implied = edge_mode(s);
-        let extending = self.extend;
+        let extending = self.extending(s);
         match self.stage.clone() {
             Stage::Mode | Stage::Project | Stage::Edge => self.option(s, i),
             Stage::Edges(mut picked) => {
@@ -667,7 +667,6 @@ impl Interactive for TrimM {
                         self.stage = if quick { Stage::QuickFence(p) } else { Stage::Crossing(Some(p)) };
                         return Ok(Step::Continue);
                     };
-                    let extending = self.extending(s);
                     let r = self.step(s, |m, s| apply(s, h, p, extending, m.edges(quick, implied), quick).map(|_| ()));
                     if let Err(e) = r {
                         s.echo(e.to_string());
@@ -726,7 +725,7 @@ impl Interactive for TrimM {
             return None;
         }
         let px = (s.pixel_size() / 2.0).max(1e-9);
-        Some(picks_preview(s, &work, self.extend, self.edges(quick, implied), quick, tol, px))
+        Some(picks_preview(s, &work, self.extending(s), self.edges(quick, implied), quick, tol, px))
     }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<EntityKind> {
         match &self.stage {

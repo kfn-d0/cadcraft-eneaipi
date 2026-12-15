@@ -12,7 +12,7 @@ fn toggle(s: &mut Session, p: &Value, get: fn(&mut crate::Settings) -> &mut bool
     let v = get(&mut s.settings);
     *v = p.get("on").and_then(Value::as_bool).unwrap_or(!*v);
     let on = *v;
-    s.touch();
+    // Overlay switches do not edit geometry. LWDISPLAY has its own display-list key.
     Ok(json!({ "on": on, "message": format!("<{name} {}>", if on { "on" } else { "off" }) }))
 }
 
@@ -145,7 +145,6 @@ fn run_osnap(s: &mut Session, p: &Value) -> Result<Value> {
             s.settings.osmode |= mode::OFF;
         }
     }
-    s.touch();
     let on = s.settings.osmode & mode::OFF == 0;
     let active: Vec<&str> = mode::ALL.iter().filter(|(b, _)| s.settings.osmode & b != 0).map(|(_, n)| *n).collect();
     Ok(json!({ "on": on, "osmode": s.settings.osmode, "modes": active, "message": format!("<Osnap {}>", if on { "on" } else { "off" }) }))

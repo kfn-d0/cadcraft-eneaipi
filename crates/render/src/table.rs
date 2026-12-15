@@ -38,6 +38,8 @@ pub struct TableText {
     /// MTEXT attachment (1 top left … 9 bottom right).
     pub attach: u8,
     pub height: f64,
+    /// Available text area after margins, including merged cells.
+    pub inner: Vec2,
     pub color: Color,
     pub style: String,
     pub text: String,
@@ -206,6 +208,7 @@ pub fn table_cell_text(d: &Drawing, t: &Table, row: usize, col: usize) -> Option
             row,
             col,
             at: part.origin + Vec2::new(x, -y),
+            inner: Vec2::new((cw - 2.0 * cs.margin_h).max(0.0), (rh - 2.0 * cs.margin_v).max(0.0)),
             attach,
             height: cell.and_then(|c| c.text_height).filter(|h| h.is_finite() && *h > 0.0).map_or(cs.text_height, |h| h * k),
             color: cs.text_color,
@@ -423,6 +426,7 @@ fn layout(d: &Drawing, t: &Table) -> TableGeom {
             row: a.row,
             col: a.col,
             at: p(x, y),
+            inner: Vec2::new((x1 - x0 - 2.0 * cs.margin_h).max(0.0), (y1 - y0 - 2.0 * cs.margin_v).max(0.0)),
             attach,
             height: cell.text_height.filter(|h| h.is_finite() && *h > 0.0).map_or(cs.text_height, |h| h * k),
             color: cs.text_color,
@@ -466,14 +470,22 @@ pub(crate) fn draw(b: &mut Builder, ctx: &Ctx, t: &Table, rgb: Ink, lw: f32) {
         let font = crate::style_font(&ts);
         // Cell content is MTEXT (`\P`, `{\Q15;…}`, `\F…;`): laid out as such, at the cell's
         // alignment point (its numbering is MTEXT's attachment).
-        let mp = cadcraft_fonts::MTextParams {
+        let mut mp = cadcraft_fonts::MTextParams {
+            width: tx.inner.x,
             attach: tx.attach,
             font,
             width_factor: ts.width_factor,
             oblique: ts.oblique,
             ..cadcraft_fonts::MTextParams::new(tx.at, tx.height)
         };
-        let layout = cadcraft_fonts::layout_mtext_with(&tx.text, &mp);
+        let mut layout = cadcraft_fonts::layout_mtext_with(&tx.text, &mp);
+        if tx.inner.x > 0.0 && tx.inner.y > 0.0 && !layout.bounds.is_empty() {
+            let ratio = (layout.bounds.width() / tx.inner.x).max(layout.bounds.height() / tx.inner.y);
+            if ratio > 1.0 && ratio.is_finite() {
+                mp.height /= ratio;
+                layout = cadcraft_fonts::layout_mtext_with(&tx.text, &mp);
+            }
+        }
         for piece in &layout.pieces {
             b.shaped(ctx, style_ink(tx.color, rgb), lw, &piece.shaped);
         }

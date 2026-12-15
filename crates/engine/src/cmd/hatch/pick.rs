@@ -102,6 +102,7 @@ enum Pick {
 pub(super) struct HatchPickM {
     mode: Option<PickMode>,
     picks: Vec<Pick>,
+    fill: Value,
 }
 
 impl HatchPickM {
@@ -141,6 +142,7 @@ impl Interactive for HatchPickM {
     }
     fn input(&mut self, s: &mut Session, i: Input) -> Result<Step> {
         let Some(mode) = self.mode else {
+            self.fill = s.hatch_pick_fill.take().unwrap_or_default();
             match &i {
                 Input::Keyword(t) | Input::Text(t) => self.mode = mode_named(t),
                 Input::Enter | Input::Cancel => return Ok(Step::Cancel),
@@ -219,6 +221,6 @@ impl Interactive for HatchPickM {
         if loops.is_empty() {
             return Vec::new();
         }
-        vec![HatchSettings::from(s, &Value::Null, false).hatch(loops)]
+        vec![HatchSettings::from(s, &self.fill, self.fill.get("name").is_some()).hatch(loops)]
     }
 }

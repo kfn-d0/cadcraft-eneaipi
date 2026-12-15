@@ -144,6 +144,24 @@ fn h(hex: &str) -> Handle {
 }
 
 #[test]
+fn hatchpick_previews_the_dialog_fill_without_changing_defaults() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    for pattern in ["SOLID", "ANSI31"] {
+        s.start("hatchpick").unwrap();
+        s.hatch_pick_fill = Some(json!({"pattern": pattern, "scale": 2.5}));
+        s.input(Input::Keyword("Points".into())).unwrap();
+        s.input(Input::Point(Vec2::new(5.0, 5.0))).unwrap();
+        let preview = s.preview(Vec2::ZERO);
+        let EntityKind::Hatch(h) = &preview[0].kind else { panic!("expected hatch") };
+        assert_eq!(h.solid, pattern == "SOLID");
+        assert_eq!(h.scale, 2.5);
+        s.cancel();
+        assert!(s.hatch_pick_fill.is_none());
+    }
+}
+
+#[test]
 fn hatchpick_keeps_points_inside_boundaries_and_changes_nothing() {
     let mut s = Session::new();
     rect(&mut s, [0.0, 0.0], [10.0, 10.0]);

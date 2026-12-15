@@ -1331,7 +1331,16 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
             (Rgb(t.canvas.r(), t.canvas.g(), t.canvas.b()), None)
         }
     };
-    let sel = app.session.selection();
+    let sel = if let Some(cursor) = raw_world
+        && app.session.pending_window.is_some()
+        && app.session.settings.highlight
+    {
+        let path = app.canvas.press.as_ref().filter(|p| p.held_long(ui.input(|i| i.time)) && lasso::is_lasso(&p.path, &xf));
+        let polygon = path.map(|p| (p.path.as_slice(), lasso::is_crossing(&p.path, &xf)));
+        app.session.area_preview(cursor, polygon, app.session.shift_down)
+    } else {
+        app.session.selection()
+    };
     // How the object under the cursor and the selected ones are highlighted (PREVIEWEFFECT,
     // HIGHLIGHT, SELECTIONEFFECT); with HIGHLIGHT off only their grips show.
     let (preview_look, selection_look) = (Look::preview(&app.session.settings), Look::selection(&app.session.settings));

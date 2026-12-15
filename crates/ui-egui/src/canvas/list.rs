@@ -130,7 +130,13 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
     }
     // Only the view moved: keep drawing the current list and build the new one in the background.
     let view_only = app.canvas.list.is_some() && same_content(&app.canvas.key, &key);
-    if view_only && app.canvas.job.as_ref().is_some_and(|j| j.serves(&key, &visible)) {
+    // A paste or trim can invalidate a large model just like a zoom. Keep the
+    // last frame until the replacement arrives, never across documents or layouts.
+    let model_edit = app.canvas.list.as_ref().is_some_and(|list| list.sheet.is_none() && list.prims.len() >= 10_000)
+        && app.canvas.key.0 == key.0
+        && app.canvas.key.6 != key.6
+        && st.space == cadcraft_doc::Space::Model;
+    if (view_only || model_edit) && app.canvas.job.as_ref().is_some_and(|j| j.serves(&key, &visible)) {
         return;
     }
     // A build for another view, or for a drawing that has since changed, is no longer wanted:
@@ -154,7 +160,7 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
         skip_viewport: split,
         cancel: None,
     };
-    if view_only {
+    if view_only || model_edit {
         let t = Tokens::get();
         let mesh = app.canvas.gpu.is_some().then(|| rebuild::MeshRequest {
             view_center: xf.center,

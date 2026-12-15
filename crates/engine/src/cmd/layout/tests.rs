@@ -6,12 +6,16 @@ fn open_restores_paper_only_when_tilemode_is_off() {
     s.execute("layout.new", &json!({"name":"Review", "viewport":false})).unwrap();
     let mut drawing = s.doc().unwrap().clone();
     drawing.active_layout = Some("Review".into());
+    let page = &mut drawing.layouts.by_name_mut("Review").unwrap().page;
+    page.image_origin = Some(Vec2::new(42.0, 15.0));
+    page.scale_to_fit = false;
+    page.scale = 0.5;
     drawing.header.set_i64("TILEMODE", 0);
     s.open_drawing(drawing.clone(), "paper", None);
     assert_eq!(s.layout_space(), Space::Paper("Review".into()));
     let sheet = cadcraft_render::sheet(&drawing, "Review").unwrap();
     let view = s.state().unwrap().view();
-    assert_eq!(view.center, sheet.size * 0.5);
+    assert!(view.center.near(sheet.size - Vec2::new(84.0, 30.0), 1e-8));
     assert!(view.height > sheet.size.y);
     drawing.header.set_i64("TILEMODE", 1);
     s.open_drawing(drawing, "model", None);

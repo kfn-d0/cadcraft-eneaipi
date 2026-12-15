@@ -37,7 +37,18 @@ pub fn dialog(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) {
     let action = window(app, ctx, open);
     if let Some((cmd, p)) = action {
         // Errors are echoed on the command line by `run`.
-        let _ = app.run(cmd, p);
+        if cmd == "import" {
+            let ctx = ctx.clone();
+            let _ = app.pick_then(crate::Pick::Open, move |app, path| {
+                let r = app.run("stylesmanager", json!({ "action": "load", "path": path }))?;
+                if let Some(name) = r.get("name").and_then(Value::as_str) {
+                    set_temp(&ctx, "pstyle_sel", name.to_string());
+                }
+                Ok(r)
+            });
+        } else {
+            let _ = app.run(cmd, p);
+        }
     }
 }
 
@@ -81,6 +92,9 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                 let copy = format!("{stem}-copy");
                 action = Some(("stylesmanager", json!({ "action": "new", "name": copy, "from": sel })));
             }
+            if !app.services.no_file_system && ui.button(crate::tl!("Import CTB...")).clicked() {
+                action = Some(("import", Value::Null));
+            }
             if ui.button(crate::tl!("New CTB")).clicked() {
                 action = Some(("stylesmanager", json!({ "action": "new", "name": "new.ctb" })));
             }
@@ -92,6 +106,9 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
             }
         });
         if let Some((name, current, show)) = &layout {
+            if !cadcraft_doc::no_plot_style_table(current) && cadcraft_doc::plot_style_table(d, current).is_none() {
+                ui.label(crate::tf!("Plot style table not loaded: {name}", name = current));
+            }
             ui.horizontal(|ui| {
                 ui.label(
                     RichText::new(crate::tf!(
@@ -101,8 +118,8 @@ fn window(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
                     ))
                     .color(t.text_dim),
                 );
-                if ui.add_enabled(!current.eq_ignore_ascii_case(&sel), egui::Button::new(crate::tl!("Use for this layout"))).clicked() {
-                    action = Some(("pagesetup", json!({ "layout": name, "plotStyleTable": sel })));
+                if ui.add_enabled(!current.eq_ignore_ascii_case(&sel) || !*show, egui::Button::new(crate::tl!("Use for this layout"))).clicked() {
+                    action = Some(("pagesetup", json!({ "layout": name, "plotStyleTable": sel, "displayPlotStyles": true })));
                 }
                 let mut s = *show;
                 if ui.checkbox(&mut s, crate::tl!("Display plot styles")).changed() {

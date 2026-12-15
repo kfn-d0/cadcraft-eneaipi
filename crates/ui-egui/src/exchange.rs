@@ -49,7 +49,11 @@ pub fn route(app: &mut CadApp, id: &str) -> Result<Value, String> {
             })
             .unwrap_or_else(|| no_picker(app, "PDFIMPORT", r#"pdfimport {"path": "plan.pdf", "page": 1}"#)),
         "publish" => app
-            .pick_then(Pick::Save(format!("{stem}.pdf")), |app, path| app.run("publish", json!({ "path": path })))
+            .pick_then(Pick::Save(format!("{stem}.pdf")), |app, path| {
+                let result = app.run("publish", json!({ "path": path }))?;
+                crate::managers::review_pdf(app, &path);
+                Ok(result)
+            })
             .unwrap_or_else(|| no_picker(app, "PUBLISH", "publish {}")),
         _ => app
             .pick_then(Pick::Save(format!("{stem}.svg")), |app, path| app.run("export", json!({ "path": path })))

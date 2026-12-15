@@ -11,6 +11,9 @@ use serde_json::{Value, json};
 use super::super::targets;
 use super::{CommandSpec, Result, Session, bad, str_param};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod ctb;
+
 pub fn specs() -> Vec<CommandSpec> {
     vec![
         CommandSpec::new("plotstyle", "Plot Style...", run_plotstyle)
@@ -328,7 +331,13 @@ fn run_stylesmanager(s: &mut Session, p: &Value) -> Result<Value> {
                         crate::file_access::check_read(_path).map_err(|e| bad(cmd, e))?;
                         let bytes = crate::capped_read::read_capped(std::path::Path::new(_path), cadcraft_doc::MAX_TABLE_FILE)
                             .map_err(|e| bad(cmd, format!("{_path}: {e}")))?;
-                        String::from_utf8(bytes).map_err(|e| bad(cmd, format!("{_path}: {e}")))?
+                        if bytes.starts_with(b"PIAFILEVERSION_") {
+                            let name = std::path::Path::new(_path).file_name().and_then(|n| n.to_str()).unwrap_or("Imported.ctb");
+                            let table = ctb::read(&bytes, name).map_err(|e| bad(cmd, e))?;
+                            table.to_file_text()
+                        } else {
+                            String::from_utf8(bytes).map_err(|e| bad(cmd, format!("{_path}: {e}")))?
+                        }
                     }
                     #[cfg(target_arch = "wasm32")]
                     return Err(bad(cmd, "files can't be read here: pass `text`"));

@@ -9,7 +9,7 @@ impl Session {
         if let Space::Paper(name) = self.space()
             && let Some(sheet) = cadcraft_render::sheet(d, &name)
         {
-            return Ok(sheet.bounds());
+            return Ok(cadcraft_render::paper::layout_bounds(d, &self.space(), &sheet).0);
         }
         let lo = d.header.point("LIMMIN").map(|p| p.xy()).unwrap_or(Vec2::ZERO);
         let hi = d.header.point("LIMMAX").map(|p| p.xy()).unwrap_or(Vec2::new(12.0, 9.0));

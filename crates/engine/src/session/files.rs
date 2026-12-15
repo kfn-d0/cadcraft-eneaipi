@@ -35,12 +35,13 @@ impl Session {
         }
         // A paper block can be current even when the file was saved in Model.
         if st.doc.header.i64("TILEMODE", 1) == 0
-            && let Some(layout) = st.doc.active_layout.as_deref().and_then(|n| st.doc.layout(n))
-                .or_else(|| st.doc.layouts.iter().min_by_key(|l| l.tab_order))
+            && let Some(layout) =
+                st.doc.active_layout.as_deref().and_then(|n| st.doc.layout(n)).or_else(|| st.doc.layouts.iter().min_by_key(|l| l.tab_order))
             && let Some(sheet) = cadcraft_render::sheet(&st.doc, &layout.name)
         {
             st.space = Space::Paper(layout.name.clone());
-            st.set_view_quiet(View::fit_sheet(sheet.size, self.viewport_px.1 / self.viewport_px.0.max(1.0)));
+            let (bounds, _) = cadcraft_render::paper::layout_bounds(&st.doc, &st.space, &sheet);
+            st.set_view_quiet(View::fit_sheet(bounds, self.viewport_px.1 / self.viewport_px.0.max(1.0)));
         }
         self.end_running();
         self.docs.push(st);

@@ -424,7 +424,7 @@ pub(super) fn acad_table(tags: &[Tag], table_cells_left: &mut usize) -> Table {
                 let payload = T(cell.get(start + 1..).and_then(|v| v.iter().position(|x| x.code == 304).and_then(|i| v.get(..i))).unwrap_or(&[]));
                 text = match payload.i(90) {
                     Some(1) => payload.i(91).map(|v| v.to_string()),
-                    Some(2) => payload.f(140).filter(|v| v.is_finite()).map(|v| v.to_string()),
+                    Some(2) => payload.f(140).or_else(|| payload.f(40)).filter(|v| v.is_finite()).map(|v| v.to_string()),
                     _ => None,
                 }
                 .unwrap_or_default();

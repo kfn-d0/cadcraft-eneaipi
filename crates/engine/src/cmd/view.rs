@@ -333,7 +333,8 @@ fn run_layout_set(s: &mut Session, p: &Value) -> Result<Value> {
         && !st.views.iter().any(|(sp, _)| sp == &space)
         && let Some(sheet) = cadcraft_render::sheet(&st.doc, n)
     {
-        st.set_view_quiet(View::fit_sheet(sheet.size, aspect));
+        let (bounds, _) = cadcraft_render::paper::layout_bounds(&st.doc, &st.space, &sheet);
+        st.set_view_quiet(View::fit_sheet(bounds, aspect));
     }
     s.touch();
     ok()

@@ -1205,6 +1205,24 @@ fn plot(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action {
     action
 }
 
+/// Only review a PDF just written by a user-initiated file dialog. Automation
+/// and non-PDF output never launch an external viewer.
+pub(crate) fn review_pdf(app: &mut CadApp, path: &str) {
+    #[cfg(target_os = "windows")]
+    {
+        let file = std::path::Path::new(path);
+        if file.is_absolute()
+            && file.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+            && file.is_file()
+            && let Err(e) = std::process::Command::new("explorer.exe").arg(file).spawn()
+        {
+            app.session.echo(format!("Could not open PDF: {e}"));
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = (app, path);
+}
+
 /// Plot with the Plot dialog's settings: it closes, and opens again when the plot fails.
 fn run_plot(app: &mut CadApp, params: Value, target: &str) {
     if app.ui.dialog.as_deref() == Some("plot") {
@@ -1213,7 +1231,10 @@ fn run_plot(app: &mut CadApp, params: Value, target: &str) {
     match app.run("plot", params) {
         Ok(r) => {
             let msg = match r.get("path").and_then(Value::as_str) {
-                Some(path) => format!("Plotted {target} to {path}"),
+                Some(path) => {
+                    review_pdf(app, path);
+                    format!("Plotted {target} to {path}")
+                }
                 None => format!("Plotted {target} ({} bytes of PDF; there is no file dialog here)", r["bytes"]),
             };
             app.session.echo(msg);

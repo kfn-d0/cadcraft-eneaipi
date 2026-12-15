@@ -305,15 +305,15 @@ fn write_bytes(s: &Session, cmd: &str, path: &str, opts: &SaveAs) -> Result<(Vec
     let tile = i64::from(paper.is_none());
     let copy = (is_drawing_file(path)
         && (opts.portable_fonts || d.header.i64("TILEMODE", 1) != tile || paper.is_some() && paper != d.active_layout.as_deref()))
-        .then(|| {
-            let mut copy = d.clone();
-            copy.portable_fonts |= opts.portable_fonts;
-            copy.header.set_i64("TILEMODE", tile);
-            if let Some(name) = paper {
-                copy.active_layout = Some(name.to_owned());
-            }
-            copy
-        });
+    .then(|| {
+        let mut copy = d.clone();
+        copy.portable_fonts |= opts.portable_fonts;
+        copy.header.set_i64("TILEMODE", tile);
+        if let Some(name) = paper {
+            copy.active_layout = Some(name.to_owned());
+        }
+        copy
+    });
     let d = copy.as_ref().unwrap_or(d);
     // An image has no version: `write_as` would write the same bytes without the notes.
     let r = if !is_drawing_file(path) || (opts.version.is_none() && !opts.binary) {

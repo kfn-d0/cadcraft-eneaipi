@@ -347,7 +347,7 @@ fn attach_point(p: &Parsed, text_left_of_landing: bool) -> u8 {
     let side = if text_left_of_landing { p.right_attach.or(p.left_attach) } else { p.left_attach.or(p.right_attach) };
     let row = match side.unwrap_or(0) {
         2 | 9 => 1,
-        3..=5 => 2,
+        3..=8 => 2,
         _ => 0,
     };
     u8::try_from(row * 3 + col).unwrap_or(1)

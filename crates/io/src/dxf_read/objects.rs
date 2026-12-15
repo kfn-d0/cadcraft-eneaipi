@@ -244,6 +244,11 @@ impl Objects {
                         t.style = name;
                     }
                     t.text_height = height;
+                    if let Some(heights) = rx.table_graphics.get(h).and_then(|key| rx.table_heights.get(key)) {
+                        for cell in t.cells.iter_mut().flatten().filter(|c| c.text_height.is_none()) {
+                            cell.text_height = heights.get(&cell.text).copied().filter(|h| *h > 0.0);
+                        }
+                    }
                 }
             });
         }

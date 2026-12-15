@@ -241,6 +241,7 @@ fn many_objects_naming_missing_styles_audit_quickly() {
             text: None,
             style,
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         })

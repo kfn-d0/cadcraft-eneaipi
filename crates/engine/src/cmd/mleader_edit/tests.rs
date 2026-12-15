@@ -134,6 +134,7 @@ mod units {
             text: None,
             style: String::new(),
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         }
@@ -147,6 +148,7 @@ mod units {
             text: None,
             style: String::new(),
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         }

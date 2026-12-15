@@ -794,6 +794,7 @@ mod tests {
             text: Some(mtext.clone()),
             style: "Standard".into(),
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         };

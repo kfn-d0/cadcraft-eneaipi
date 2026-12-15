@@ -228,6 +228,9 @@ pub struct Leader {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MLeader {
+    /// Horizontal landing under the text (MULTILEADER attachment 5).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub underline: bool,
     pub leaders: Vec<Vec<Vec3>>,
     pub landing: Vec3,
     pub dogleg: f64,

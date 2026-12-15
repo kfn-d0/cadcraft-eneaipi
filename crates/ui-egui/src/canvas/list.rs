@@ -45,7 +45,7 @@ pub(super) fn prims_of(list: &DisplayList, handles: &[Handle]) -> Vec<usize> {
 
 /// Build options for previews at `scale` pixels per drawing unit (opaque).
 pub(super) fn preview_options(scale: f64) -> cadcraft_render::Options {
-    cadcraft_render::Options { tolerance: 0.5 / scale, min_dash: 2.0 / scale, ..Default::default() }
+    cadcraft_render::Options { tolerance: 0.5 / scale, min_dash: 2.0 / scale, on_screen: true, ..Default::default() }
 }
 
 /// The display list of preview entities the session builds with the current properties
@@ -94,6 +94,7 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
     let vp_view = {
         use std::hash::{Hash, Hasher};
         let mut s = std::collections::hash_map::DefaultHasher::new();
+        st.space.hash(&mut s);
         split.hash(&mut s);
         if split.is_none()
             && let Some((h, vp)) = st.active_viewport()
@@ -132,11 +133,11 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
     let view_only = app.canvas.list.is_some() && same_content(&app.canvas.key, &key);
     // A paste or trim can invalidate a large model just like a zoom. Keep the
     // last frame until the replacement arrives, never across documents or layouts.
-    let model_edit = app.canvas.list.as_ref().is_some_and(|list| list.sheet.is_none() && list.prims.len() >= 10_000)
+    let large_edit = app.canvas.list.as_ref().is_some_and(|list| list.prims.len() >= 10_000 || app.canvas.build_ms >= 32.0)
         && app.canvas.key.0 == key.0
         && app.canvas.key.6 != key.6
-        && st.space == cadcraft_doc::Space::Model;
-    if (view_only || model_edit) && app.canvas.job.as_ref().is_some_and(|j| j.serves(&key, &visible)) {
+        && app.canvas.key.7 == key.7;
+    if (view_only || large_edit) && app.canvas.job.as_ref().is_some_and(|j| j.serves(&key, &visible)) {
         return;
     }
     // A build for another view, or for a drawing that has since changed, is no longer wanted:
@@ -160,7 +161,7 @@ pub(super) fn ensure_list(app: &mut CadApp, xf: &Xf, views: &[(Bounds2, f64)], c
         skip_viewport: split,
         cancel: None,
     };
-    if view_only || model_edit {
+    if view_only || large_edit {
         let t = Tokens::get();
         let mesh = app.canvas.gpu.is_some().then(|| rebuild::MeshRequest {
             view_center: xf.center,

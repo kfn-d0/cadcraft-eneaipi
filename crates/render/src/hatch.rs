@@ -3,8 +3,8 @@
 //! family swept across the boundary, even-odd clipped, then dashed).
 //!
 //! On-screen builds get a level of detail (`Options::min_dash` > 0 is two pixels, `Options::view`
-//! the area being looked at): a pattern whose lines run together on screen is drawn as a solid
-//! fill of its boundary ([`reads_solid`]), a dash or dot repeat under two pixels as a continuous
+//! the area being looked at): dense patterns are sampled on their original lattice in the
+//! interactive canvas. A dash or dot repeat under two pixels appears as a continuous
 //! line (as linetypes already are), and nothing is generated outside the view. Plots, exports and
 //! picks pass `min_dash = 0` and `view = None` and get every line.
 
@@ -31,7 +31,7 @@ pub(super) fn draw(b: &mut Builder, ctx: &Ctx, e: &Entity, h: &Hatch, rgb: Ink, 
     let stretch = max_scale(&ctx.xf);
     let px = if stretch > 1e-12 { b.opts.min_dash / 2.0 / stretch } else { 0.0 };
     let dense = b.opts.fill && reads_solid(ctx.d, h, px);
-    if h.solid || h.pattern.eq_ignore_ascii_case("SOLID") || h.gradient.is_some() || dense {
+    if h.solid || h.pattern.eq_ignore_ascii_case("SOLID") || h.gradient.is_some() || (dense && !b.opts.on_screen) {
         if b.opts.fill {
             let tris = fill::triangulate_evenodd(&loops);
             match &h.gradient {
@@ -51,7 +51,16 @@ pub(super) fn draw(b: &mut Builder, ctx: &Ctx, e: &Entity, h: &Hatch, rgb: Ink, 
         let inv = ctx.xf.inverse()?;
         Some(Bounds2::from_points(v.corners().iter().map(|p| inv.apply(*p))))
     });
-    for seg in pattern_lines_until(ctx.d, h, &loops, px, view.as_ref(), b.opts.cancel.as_deref()) {
+    // In an interactive view, keep patterned fills distinguishable from SOLID.
+    // Sample the original lattice, anchored at its own origin across pans.
+    let sample = if dense { 4.0 * px } else { 0.0 };
+    let cancel = b.opts.cancel.as_deref();
+    let runs = if sample > 0.0 {
+        pattern_lines_within(ctx.d, h, &loops, px, view.as_ref(), cancel, MAX_RUNS, MAX_HATCH_WORK, sample)
+    } else {
+        pattern_lines_until(ctx.d, h, &loops, px, view.as_ref(), cancel)
+    };
+    for seg in runs {
         if seg.len() == 1 {
             if let Some(p) = seg.first() {
                 b.point(ctx, rgb, *p);
@@ -503,7 +512,7 @@ pub(crate) fn pattern_lines_until(
     view: Option<&Bounds2>,
     cancel: Option<&AtomicBool>,
 ) -> Vec<Vec<Vec2>> {
-    pattern_lines_within(d, h, loops, px, view, cancel, MAX_RUNS, MAX_HATCH_WORK)
+    pattern_lines_within(d, h, loops, px, view, cancel, MAX_RUNS, MAX_HATCH_WORK, 0.0)
 }
 
 /// [`pattern_lines_until`] with the most runs and the dash-work allowance given.
@@ -517,6 +526,7 @@ fn pattern_lines_within(
     cancel: Option<&AtomicBool>,
     max_runs: usize,
     work_limit: u64,
+    min_spacing: f64,
 ) -> Vec<Vec<Vec2>> {
     let lines = lines_of(d, h);
     let scale = scale_of(h);
@@ -540,7 +550,9 @@ fn pattern_lines_within(
             continue;
         }
         let dashes: Vec<f64> = fam.dashes.iter().map(|d| d * scale).collect();
-        Family { max_runs, origin, ang, delta, spacing, dashes: &dashes }.sweep(loops, px, view, cancel, &mut out, &mut work);
+        let stride = (min_spacing / spacing).ceil().max(1.0);
+        Family { max_runs, origin, ang, delta: delta * stride, spacing: spacing * stride, dashes: &dashes }
+            .sweep(loops, px, view, cancel, &mut out, &mut work);
         if out.len() >= max_runs || work == 0 || is_set(cancel) {
             break;
         }
@@ -582,7 +594,7 @@ pub fn pattern_swatch(lines: &[PatternLine], side: f64) -> Vec<Vec<Vec2>> {
     let square = vec![Vec2::new(0.0, 0.0), Vec2::new(side, 0.0), Vec2::new(side, side), Vec2::new(0.0, side)];
     // The generator stops at the swatch's own limits, so a compact pattern is never made in full
     // (about a million runs) to keep a few thousand.
-    let mut runs = pattern_lines_within(&Drawing::default(), &h, &[square], 0.0, None, None, MAX_SWATCH_RUNS, MAX_SWATCH_WORK);
+    let mut runs = pattern_lines_within(&Drawing::default(), &h, &[square], 0.0, None, None, MAX_SWATCH_RUNS, MAX_SWATCH_WORK, 0.0);
     runs.truncate(MAX_SWATCH_RUNS);
     runs.shrink_to_fit();
     runs

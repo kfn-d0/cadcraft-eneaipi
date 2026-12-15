@@ -49,6 +49,7 @@ fn mleader_drawing() -> (Drawing, MLeader) {
         }),
         style: "Standard".into(),
         arrow_size: 1.0,
+        underline: false,
         spline: false,
         block: None,
     };

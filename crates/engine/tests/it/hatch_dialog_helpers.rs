@@ -144,6 +144,25 @@ fn h(hex: &str) -> Handle {
 }
 
 #[test]
+fn editing_a_solid_does_not_replace_other_patterns() {
+    let mut s = Session::new();
+    let mut ids = Vec::new();
+    for (i, pattern) in ["SOLID", "ANSI31", "DASH", "CROSS"].into_iter().enumerate() {
+        let x = i as f64 * 20.0;
+        rect(&mut s, [x, 0.0], [x + 10.0, 10.0]);
+        ids.push(handle(&s.execute("hatch", &json!({"points":[[x+5.0,5]], "pattern":pattern})).unwrap()));
+    }
+    let others = |s: &Session| ids.iter().skip(1).map(|h| hatch(s, h)).collect::<Vec<_>>();
+    let before = others(&s);
+    s.execute("hatchedit", &json!({"handles":[ids[0]],"pattern":"ANSI31","scale":0.3})).unwrap();
+    assert!(!hatch(&s, &ids[0]).solid);
+    assert_eq!(others(&s), before);
+    s.execute("hatchedit", &json!({"handles":[ids[0]],"pattern":"SOLID"})).unwrap();
+    assert!(hatch(&s, &ids[0]).solid);
+    assert_eq!(others(&s), before);
+}
+
+#[test]
 fn solid_hatch_corner_resizes_about_the_opposite_corner() {
     let mut s = Session::new();
     rect(&mut s, [0.0, 0.0], [10.0, 10.0]);

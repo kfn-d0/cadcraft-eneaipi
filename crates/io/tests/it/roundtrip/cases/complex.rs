@@ -61,6 +61,7 @@ pub(crate) fn mleaders() -> Vec<Case> {
                     text: Some(cadcraft_doc::MText { insert: Vec3::new(5.9, 4.0, 0.0), rotation: 0.0, ..geometry::mtext() }),
                     style: "Standard".into(),
                     arrow_size: 0.3,
+                    underline: false,
                     spline,
                     block: None,
                 }),

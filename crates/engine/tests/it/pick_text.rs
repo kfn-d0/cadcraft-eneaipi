@@ -576,6 +576,7 @@ fn mleader_window_selection_excludes_insertion_point() {
         text: None,
         style: "Standard".into(),
         arrow_size: 1.0,
+        underline: false,
         spline: false,
         block: Some(Insert {
             block: "OFFSET_BLK".into(),

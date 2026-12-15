@@ -144,6 +144,7 @@ fn many_attributes_are_written_without_comparing_every_pair_with_the_definitions
         text: None,
         style: "Standard".into(),
         arrow_size: 1.0,
+        underline: false,
         spline: false,
         block: Some(ins),
     };

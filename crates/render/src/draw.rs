@@ -296,8 +296,12 @@ fn draw_mleader(b: &mut Builder, ctx: &Ctx, e: &Entity, m: &cadcraft_doc::MLeade
     if let Some(t) = &m.text {
         let land = m.landing.xy();
         let dir = if t.insert.x >= land.x { 1.0 } else { -1.0 };
-        b.polyline(ctx, rgb, lw, &[land, land + Vec2::new(m.dogleg * dir, 0.0)]);
-        mtext(b, ctx, t, rgb, lw);
+        let bounds = mtext(b, ctx, t, rgb, lw);
+        let mut end = land.x + m.dogleg * dir;
+        if m.underline && !bounds.is_empty() && t.rotation.sin().abs() < 1e-8 {
+            end = if dir > 0.0 { end.max(bounds.max.x) } else { end.min(bounds.min.x) };
+        }
+        b.polyline(ctx, rgb, lw, &[land, Vec2::new(end, land.y)]);
     }
     if let Some(ins) = &m.block {
         if m.dogleg > 0.0 && !m.leaders.is_empty() {

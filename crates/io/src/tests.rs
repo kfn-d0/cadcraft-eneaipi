@@ -657,6 +657,7 @@ fn many_multileaders_among_many_styles_save_quickly() {
             text: None,
             style,
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         })
@@ -693,6 +694,7 @@ fn a_multileaders_entity_groups_have_its_styles_landing_gap() {
         text: None,
         style: "NOTES".into(),
         arrow_size: 1.0,
+        underline: false,
         spline: false,
         block: None,
     };
@@ -3259,6 +3261,7 @@ fn mleader_is_written_as_multileader() {
         text: Some(text),
         style: "Standard".into(),
         arrow_size: 2.5,
+        underline: false,
         spline: false,
         block: None,
     };

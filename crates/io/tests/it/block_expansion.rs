@@ -227,6 +227,7 @@ fn a_loop_through_a_multileader_or_proxy_graphics_is_cut_too() {
                     text: None,
                     style: "Standard".into(),
                     arrow_size: 1.0,
+                    underline: false,
                     spline: false,
                     block: Some(to_k.clone()),
                 })

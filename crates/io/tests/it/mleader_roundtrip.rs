@@ -35,6 +35,7 @@ fn text_mleader() -> MLeader {
         }),
         style: "Callout".into(),
         arrow_size: 0.3,
+        underline: false,
         spline: false,
         block: None,
     }
@@ -52,6 +53,28 @@ fn insert(block: &str, at: Vec3) -> Insert {
         col_spacing: 0.0,
         row_spacing: 0.0,
         clip: None,
+    }
+}
+
+#[test]
+fn underlined_labels_keep_the_top_corner_on_either_side() {
+    for (dir, attach) in [(1.0, 1), (-1.0, 3)] {
+        let mut d = Drawing::new_metric();
+        let mut m = text_mleader();
+        m.underline = true;
+        let t = m.text.as_mut().unwrap();
+        t.contents = "HPR".into();
+        t.height = 150.0;
+        t.width = 0.0;
+        t.attach = attach;
+        t.insert = m.landing + Vec3::new(dir * 44.0, 180.0, 0.0);
+        d.add(&Space::Model, Common::default(), EntityKind::MLeader(m)).unwrap();
+        let (_, back) = roundtrip(&d);
+        let leader = mleaders(&back)[0];
+        assert!(leader.underline);
+        let label = leader.text.as_ref().unwrap();
+        assert_eq!(label.attach, attach);
+        assert_eq!(label.insert.y - leader.landing.y - label.height, 30.0);
     }
 }
 
@@ -130,6 +153,7 @@ fn spline_leader_with_block_content_and_attributes() {
         text: None,
         style: "Standard".into(),
         arrow_size: 0.18,
+        underline: false,
         spline: true,
         block: Some(ins),
     };

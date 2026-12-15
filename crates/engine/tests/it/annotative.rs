@@ -321,6 +321,7 @@ fn annotative_mtext_columns_follow_the_scale() {
             text: Some(mtext),
             style: "Standard".into(),
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         }),

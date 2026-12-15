@@ -196,6 +196,16 @@ fn dxf_with(body: &str) -> String {
 }
 
 #[test]
+fn single_line_leader_attaches_below_the_label() {
+    for mode in [6, 7, 8] {
+        let body = format!("300\nCONTEXT_DATA{{\n290\n1\n304\nABC\n12\n6\n22\n5\n32\n0\n171\n1\n174\n{mode}\n301\n}}\n172\n2\n");
+        let d = cadcraft_io::read_dxf(dxf_with(&body).as_bytes()).unwrap();
+        let label = mleaders(&d)[0].text.as_ref().unwrap();
+        assert_eq!(label.attach, 7, "bottom left for attachment {mode}");
+    }
+}
+
+#[test]
 fn foreign_multileader_with_two_landings() {
     // Two leader roots (left and right of the text), each with a line; MText content.
     let body = "\

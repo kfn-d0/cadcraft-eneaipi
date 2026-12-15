@@ -345,9 +345,14 @@ pub(crate) fn read(tags: &[Tag]) -> MLeader {
 fn attach_point(p: &Parsed, text_left_of_landing: bool) -> u8 {
     let col = p.side.unwrap_or(1).clamp(1, 3);
     let side = if text_left_of_landing { p.right_attach.or(p.left_attach) } else { p.left_attach.or(p.right_attach) };
+    // TextAttachmentType 6..8 refer to the bottom of the first line,
+    // not the bottom of an entire multiline paragraph.
+    let single = !p.text.as_deref().is_some_and(|t| t.contains("\\P") || t.contains('\n'));
     let row = match side.unwrap_or(0) {
-        2 | 9 => 1,
-        3..=8 => 2,
+        1 | 3 if single => 1,
+        2 | 9 | 10 => 1,
+        3..=5 => 2,
+        6..=8 if single => 2,
         _ => 0,
     };
     u8::try_from(row * 3 + col).unwrap_or(1)

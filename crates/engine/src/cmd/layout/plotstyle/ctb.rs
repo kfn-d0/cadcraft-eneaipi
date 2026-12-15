@@ -82,7 +82,12 @@ mod tests {
     #[test]
     fn imported_pens_override_only_the_specified_colours() {
         let data = "plot_style{\n0{\ncolor=-1040187392\nlineweight=2\n}\n1{\ncolor=-1\ncolor_policy=3\n}\n}\ncustom_lineweight_table{\n2=0.25\n}";
-        let t = parse(data, "test.ctb").expect("valid pens");
+        use std::io::Write;
+        let mut file = b"PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec".to_vec();
+        file.resize(60, 0);
+        let mut encoder = flate2::write::ZlibEncoder::new(file, flate2::Compression::default());
+        encoder.write_all(data.as_bytes()).unwrap();
+        let t = read(&encoder.finish().unwrap(), "test.ctb").expect("valid pens");
         let red = t.by_color(1).expect("first pen");
         assert_eq!(red.color, Some(Rgb(0, 0, 0)));
         assert_eq!(red.lineweight, Some(25));

@@ -22,8 +22,8 @@ pub(crate) struct Edges<'a> {
 const MAX_BLOCK_EDGE_OBJECTS: usize = 200_000;
 
 /// All primitives of the cutting edges (excluding `exclude`).
-pub(crate) fn edge_segments(s: &Session, edges: Edges, exclude: Handle) -> Result<Vec<Segment>> {
-    edge_segments_over(s, edges, exclude, &Overlay::new())
+pub(crate) fn edge_segments(s: &Session, edges: Edges, exclude: Handle, extending: bool) -> Result<Vec<Segment>> {
+    edge_segments_over(s, edges, exclude, &Overlay::new(), extending)
 }
 
 /// Objects as a run of trims would have left them, without changing the drawing: for each object
@@ -33,10 +33,19 @@ pub(crate) fn edge_segments(s: &Session, edges: Edges, exclude: Handle) -> Resul
 pub(crate) type Overlay = std::collections::HashMap<Handle, Vec<(Handle, EntityKind)>>;
 
 /// [`edge_segments`] with the objects `overlay` names in their pieces' place.
-pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, overlay: &Overlay) -> Result<Vec<Segment>> {
+pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, overlay: &Overlay, extending: bool) -> Result<Vec<Segment>> {
     let d = s.doc()?;
     let space = s.space();
-    let store = d.space(&space).ok_or(EngineError::NoDocument)?;
+    // Finite cutters can only trim where they overlap the original object.
+    // A trim only shrinks it, so the original box also covers preview pieces.
+    // EXTEND and virtual edges can reach outside that box and need all edges.
+    let target = d.entity(exclude).filter(|e| {
+        !extending && !edges.implied && matches!(e.kind, EntityKind::Line(_) | EntityKind::Arc(_) | EntityKind::Circle(_) | EntityKind::LwPolyline(_))
+    });
+    let bounds = target.map(|e| cadcraft_doc::entity_bounds(d, e, 0)).filter(|b| !b.is_empty());
+    let ix = bounds.and_then(|_| crate::spatial::index(d, &space));
+    let query = bounds.map_or(Bounds2::EMPTY, |b| b.expand(1e-8 * (1.0 + b.min.len().max(b.max.len()))));
+    let candidates = crate::select::candidates(d, &space, &ix, &query, true, false).ok_or(EngineError::NoDocument)?;
     let mut out = Vec::new();
     let mut add = |kind: &EntityKind| {
         if edges.implied
@@ -56,7 +65,7 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
     let is_edge = |h: &Handle| selected.as_ref().map_or_else(|| edges.only.is_none_or(|es| es.contains(h)), |set| set.contains(h));
     let frozen = s.state().map(|st| st.viewport_frozen().to_vec()).unwrap_or_default();
     let mut budget = MAX_BLOCK_EDGE_OBJECTS;
-    for e in store.iter() {
+    for (e, _) in candidates {
         if !d.is_visible(e) {
             continue;
         }
@@ -146,7 +155,7 @@ pub(crate) fn json_pick_error(s: &Session, h: Handle, pick: Vec2, edges: Edges, 
     let Ok(d) = s.doc() else { return error };
     let Some(e) = d.entity(h) else { return error };
     let EntityKind::Line(l) = &e.kind else { return error };
-    let Ok(cut) = edge_segments(s, edges, h) else { return error };
+    let Ok(cut) = edge_segments(s, edges, h, extending) else { return error };
     let ln = Line::new(l.a.xy(), l.b.xy());
     let message = if extending {
         // The selected end already failed. Check the opposite end with the same ray and
@@ -182,7 +191,7 @@ pub(crate) fn json_pick_error(s: &Session, h: Handle, pick: Vec2, edges: Edges, 
 /// Trim `h` at the piece containing `pick`. Returns what it became: its pieces, `h` first
 /// ([`replace_with_pieces`]).
 pub(crate) fn trim(s: &mut Session, h: Handle, pick: Vec2, edges: Edges) -> Result<Vec<Handle>> {
-    let cut = edge_segments(s, edges, h)?;
+    let cut = edge_segments(s, edges, h, false)?;
     match trimmed(s, h, pick, edges, &cut)? {
         Some(pieces) => replace_with_pieces(s, h, pieces),
         None => Ok(vec![h]),
@@ -541,7 +550,7 @@ fn trim_polyline(p: &cadcraft_doc::LwPolyline, cut: &[Segment], pick: Vec2, itse
         };
         if let Some(tree) = &index {
             use rstar::RTreeObject;
-            for item in tree.locate_in_envelope_intersecting(&envelope(s).envelope()) {
+            for item in tree.locate_in_envelope_intersecting(envelope(s).envelope()) {
                 record(item.data);
             }
         } else {
@@ -645,7 +654,7 @@ fn extend_arc_segment(ga: &Arc, end: Vec2, sweep: f64, cut: &[Segment]) -> Optio
 
 /// Extend the end of `h` nearest `pick` to the nearest boundary edge.
 pub(crate) fn extend(s: &mut Session, h: Handle, pick: Vec2, edges: Edges) -> Result<()> {
-    let cut = edge_segments(s, edges, h)?;
+    let cut = edge_segments(s, edges, h, true)?;
     let new_kind = extended(s, h, pick, &cut)?;
     s.doc_mut()?.modify_entity(h, |e| e.kind = new_kind)?;
     Ok(())

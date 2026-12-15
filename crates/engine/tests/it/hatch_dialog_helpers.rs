@@ -144,6 +144,20 @@ fn h(hex: &str) -> Handle {
 }
 
 #[test]
+fn solid_hatch_corner_resizes_about_the_opposite_corner() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    s.execute("hatch", &json!({"points":[[5,5]], "pattern":"SOLID"})).unwrap();
+    let kind = EntityKind::Hatch(hatch(&s, &last(&s)));
+    for size in [5.0, 20.0] {
+        let corner = Vec2::new(size, size);
+        let resized = cadcraft_engine::grips::stretch_grip(&kind, 3, corner).expect("resized");
+        assert!(resized.grips()[1].near(Vec2::ZERO, 1e-8));
+        assert!(resized.grips()[3].near(corner, 1e-8));
+    }
+}
+
+#[test]
 fn hatchpick_previews_the_dialog_fill_without_changing_defaults() {
     let mut s = Session::new();
     rect(&mut s, [0.0, 0.0], [10.0, 10.0]);

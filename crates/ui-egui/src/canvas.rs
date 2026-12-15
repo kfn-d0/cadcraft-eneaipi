@@ -1313,9 +1313,8 @@ fn paint_canvas(frame: CanvasPaint<'_>) {
         Some(sh) => {
             // Paper space: grey surround, the sheet with a shadow, the printable area dashed.
             painter.rect_filled(rect, 0.0, surround);
-            let (bounds, printable) = app.session.state().map_or((sh.bounds(), sh.printable), |st| {
-                cadcraft_render::paper::layout_bounds(&st.doc, &st.space, &sh)
-            });
+            let (bounds, printable) =
+                app.session.state().map_or((sh.bounds(), sh.printable), |st| cadcraft_render::paper::layout_bounds(&st.doc, &st.space, &sh));
             let a = xf_paper.to_screen(bounds.min);
             let b = xf_paper.to_screen(bounds.max);
             let paper = Rect::from_two_pos(a, b);

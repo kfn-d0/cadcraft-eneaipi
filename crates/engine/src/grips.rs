@@ -107,6 +107,15 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
         EntityKind::Point(_) | EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) | EntityKind::Image(_) | EntityKind::Table(_) => {
             return Some(translated(kind, delta));
         }
+        EntityKind::Hatch(_) if index > 0 => {
+            // Uniform scaling keeps curved boundaries and islands in proportion.
+            let opposite = *grips.get(1 + (index + 1) % 4)?;
+            let factor = to.dist(opposite) / from.dist(opposite);
+            if !factor.is_finite() || factor <= EPS {
+                return None;
+            }
+            k.transform(&Mat3::scale_about(opposite, factor));
+        }
         EntityKind::Hatch(_) | EntityKind::Tolerance(_) => return Some(translated(kind, delta)),
         EntityKind::Circle(c) => {
             if index == 0 {

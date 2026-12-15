@@ -23,6 +23,30 @@ fn pickdrag_is_saved_reset_and_validated() {
 }
 
 #[test]
+fn crossing_highlight_matches_release_and_does_not_commit_early() {
+    let mut s = Session::new();
+    s.execute("line", &json!({"points":[[0,0],[10,0]]})).unwrap();
+    s.set_selection(Vec::new());
+    let end = Vec2::new(4.0, -1.0);
+    assert!(s.begin_window(Vec2::new(6.0, 1.0)));
+    let preview = s.area_preview(end, None, false);
+    assert_eq!(preview.len(), 1);
+    assert!(s.selection().is_empty());
+    s.idle_click(end, false).unwrap();
+    assert_eq!(s.selection(), preview);
+}
+
+#[test]
+fn drafting_toggles_keep_the_drawing_revision() {
+    let mut s = Session::new();
+    let revision = s.state().unwrap().revision;
+    for id in ["osnap", "grid", "snap", "ortho"] {
+        s.execute(id, &json!({})).unwrap();
+        assert_eq!(s.state().unwrap().revision, revision);
+    }
+}
+
+#[test]
 fn two_click_selection_works_with_drag_disabled() {
     let mut s = Session::new();
     s.execute("line", &json!({"points":[[0,0],[10,0]]})).unwrap();

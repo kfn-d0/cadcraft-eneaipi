@@ -924,6 +924,7 @@ mod tests {
                 .unwrap();
         }
         let mtext = cadcraft_doc::MText {
+            background: None,
             insert: v3(0.0, 0.0),
             height: 5.0,
             width: 50.0,

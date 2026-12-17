@@ -15,6 +15,8 @@ fn attrib(at: Vec3, value: &str) -> Attrib {
     Attrib {
         tag: "T".into(),
         text: Text {
+            backwards: false,
+            upside_down: false,
             insert: at,
             align_pt: None,
             height: 1.0,
@@ -66,6 +68,7 @@ fn variants() -> Vec<(&'static str, Attrib)> {
     let mut formatted = attrib(Vec3::new(100.0, 1.0, 0.0), "A");
     formatted.multiline = Some(MultilineAttrib {
         mtext: MText {
+            background: None,
             insert: Vec3::new(100.0, 1.0, 0.0),
             height: 1.0,
             width: 0.0,

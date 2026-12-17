@@ -201,6 +201,8 @@ mod block_pick_tests {
     /// An attribute (definition or reference value) for `tag`, its text at `text_at`.
     fn attrib(tag: &str, text_at: Vec3, value: &str) -> Attrib {
         let text = Text {
+            backwards: false,
+            upside_down: false,
             insert: text_at,
             align_pt: None,
             height: 0.2,
@@ -558,6 +560,7 @@ mod block_pick_tests {
                 let d = app.session.doc_mut().unwrap();
                 d.blocks.insert("Cols".into(), std::sync::Arc::new(holder_block("Cols")));
                 let mtext = MText {
+                    background: None,
                     insert: Vec3::new(0.0, 0.0, 0.0),
                     height: 1.0,
                     width: 10.0,

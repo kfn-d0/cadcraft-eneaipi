@@ -1061,6 +1061,24 @@ mod tests {
         assert_eq!(pick.stats().chunks_built, 0, "the list was kept: only the layout saw the change");
     }
 
+    #[test]
+    fn a_moved_annotative_attribute_is_picked_at_its_displayed_position() {
+        let mut d = Drawing::default();
+        d.blocks.insert("B".into(), std::sync::Arc::new(cadcraft_doc::Block::new("B")));
+        let mut common = Common { anno_scales: vec![cadcraft_doc::AnnoScale::new("1:1", 1.0, 1.0)], ..Common::default() };
+        let by = Vec2::new(100_000.0, 800.0);
+        common.move_at("1:1", by);
+        let a = attrib(text(Vec3::ZERO, "TAG", 1.0));
+        let original = crate::place_text_entity(&d, &a.text, &a.text.value).1.center();
+        let ins = Insert { block: "B".into(), attribs: vec![a], ..Insert::default() };
+        let h = d.add(&cadcraft_doc::Space::Model, common, EntityKind::Insert(ins)).unwrap();
+        let mut targets = super::AttribTargets::default();
+        for (at, expected) in [(original + by, Some(h)), (original, None)] {
+            let click = AttribClick { at, aperture: 0.0, picked: None, frozen: &[], anno: AnnoView::Viewport(1.0) };
+            assert_eq!(super::attribute_reference_at(&d, &d.model, click, &mut targets, &mut AttribPick::new()), expected);
+        }
+    }
+
     /// An annotative reference draws its attributes scaled about its insertion point: the reach
     /// covers every scale it lists.
     #[test]

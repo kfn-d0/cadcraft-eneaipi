@@ -702,6 +702,7 @@ fn with_mleader() -> (Drawing, Handle) {
         background: None,
     };
     let m = cadcraft_doc::MLeader {
+        underline: false,
         leaders: vec![vec![Vec3::ZERO]],
         landing: Vec3::new(10.0, 10.0, 0.0),
         dogleg: 0.36,

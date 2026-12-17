@@ -1331,6 +1331,7 @@ mod tests {
         let leader = Entity::new(
             crate::Handle(4),
             EntityKind::MLeader(crate::MLeader {
+                underline: false,
                 leaders: vec![vec![Vec3::ZERO]],
                 landing: Vec3::new(1.0, 0.0, 0.0),
                 dogleg: 0.45,

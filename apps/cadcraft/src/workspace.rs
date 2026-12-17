@@ -254,7 +254,11 @@ mod tests {
         let directory = temp_dir();
         let path = directory.join("workspace.json");
         let (mut first, _, _) = Workspace::at(Some(path.clone()));
-        let ui = UiState { show_ribbon: true, ribbon_tab: "annotate".into(), ribbon_minimized: true, pc_layout_applied: true, ..Default::default() };
+        let mut ui = UiState::default();
+        ui.show_ribbon = true;
+        ui.ribbon_tab = "annotate".into();
+        ui.ribbon_minimized = true;
+        ui.pc_layout_applied = true;
         first.save_if_changed(&ui, Instant::now()).unwrap();
         let (_, restored, error) = Workspace::at(Some(path.clone()));
         assert!(error.is_none(), "{error:?}");
@@ -269,7 +273,8 @@ mod tests {
         let directory = temp_dir();
         let path = directory.join("workspace.json");
         let (mut store, _, _) = Workspace::at(Some(path.clone()));
-        let ui = UiState { ribbon_tab: "x".repeat(65), ..Default::default() };
+        let mut ui = UiState::default();
+        ui.ribbon_tab = "x".repeat(65);
         assert!(store.save_if_changed(&ui, Instant::now()).is_err());
         assert!(!path.exists());
         fs::remove_dir_all(directory).unwrap();

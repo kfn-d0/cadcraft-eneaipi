@@ -321,6 +321,7 @@ fn double_clicking_wrapped_multiline_attribute_text_opens_the_editor() {
     // its wrapped lines, so their box stops at the first line.
     let contents = "AAAAA BBBBB CCCCC DDDDD EEEEE FFFFF";
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, -10.0, 0.0),
         height: 1.0,
         width: 4.0,
@@ -506,6 +507,7 @@ fn double_clicking_multiline_text_with_an_inline_height_opens_the_editor() {
     // `\H1000x;` makes the line 1,000 units high, as the renderer draws it. A click on the
     // rendered line is far below the nine bytes the old region estimated.
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, 0.0, 0.0),
         height: 1.0,
         width: 0.0,
@@ -541,6 +543,7 @@ fn double_clicking_multiline_text_with_an_inline_width_opens_the_editor() {
     let (mut app, reference) = app_with_reference();
     // `\W50;` is the inline width factor, which the extents' style width (1) does not know.
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, 0.0, 0.0),
         height: 1.0,
         width: 0.0,
@@ -578,6 +581,7 @@ fn double_clicking_multiline_text_with_wide_line_spacing_opens_the_editor() {
     // point than a byte-count estimate covers.
     let contents = "A\\PB\\PC\\PD\\PE\\PF";
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, 0.0, 0.0),
         height: 1.0,
         width: 0.0,
@@ -609,6 +613,7 @@ fn double_clicking_multiline_text_with_a_repaired_height_opens_the_editor() {
     // A non-positive height: the layout repairs it to 1, as the renderer draws it. The old
     // region rejected it outright.
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, 0.0, 0.0),
         height: 0.0,
         width: 0.0,
@@ -641,6 +646,7 @@ fn double_clicking_long_multiline_text_opens_the_editor() {
     // unclickable rather than bounding the work.
     let contents = "A".repeat(12_000);
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, 0.0, 0.0),
         height: 0.1,
         width: 0.0,
@@ -676,6 +682,7 @@ fn a_text_style_change_is_seen_by_the_next_double_click() {
     let (mut app, reference) = app_with_reference();
     // Unwrapped multiline text: its width follows its text style's width factor.
     let m = MText {
+        background: None,
         insert: Vec3::new(100.0, 0.0, 0.0),
         height: 1.0,
         width: 0.0,

@@ -3188,6 +3188,7 @@ fn mtext_background_mask_resolves_bylayer_byblock_and_nonfinite_rotation() {
         &Space::Model,
         Common::default(),
         EntityKind::MLeader(cadcraft_doc::MLeader {
+            underline: false,
             leaders: Vec::new(),
             landing: Vec3::ZERO,
             dogleg: 1.0,

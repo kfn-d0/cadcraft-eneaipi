@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 cadcraft-geom = { workspace = true }
+chrono = { workspace = true }
 cadcraft-color = { workspace = true }
 cadcraft-doc = { workspace = true }
 craft-mime = { workspace = true }
@@ -19,12 +20,14 @@ cadcraft-constraints = { workspace = true }
 cadcraft-fonts = { workspace = true }
 cadcraft-render = { workspace = true }
 craft-docpath = { workspace = true }
+# The agent settings (Options › AI Agents) the app and `cadcraft-cli mcp` share.
+craft-control = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 log = { workspace = true }
 # R-tree spatial index for picking, window selection and object snaps (MIT OR Apache-2.0).
-rstar = { version = "0.13", default-features = false }
+rstar = { version = "0.14", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Local snapshot history (`history`): SHA-256 of each snapshot, GZip blobs (pure Rust backend),

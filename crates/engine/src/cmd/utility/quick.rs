@@ -619,6 +619,8 @@ fn along(a: Vec2, b: Vec2, value: String, px: f64) -> EntityKind {
 /// A label centred on `at`, `LABEL_PX` pixels high, turned by `rotation` (radians).
 fn label(at: Vec2, value: String, px: f64, rotation: f64) -> EntityKind {
     EntityKind::Text(Text {
+        backwards: false,
+        upside_down: false,
         insert: at.to3(0.0),
         align_pt: Some(at.to3(0.0)),
         height: px * LABEL_PX,
@@ -646,6 +648,7 @@ fn stripe_scale(d: &cadcraft_doc::Drawing, px: f64) -> f64 {
 /// Diagonal stripes over `loops`, at `scale`.
 fn striped(loops: Vec<HatchLoop>, scale: f64) -> Hatch {
     Hatch {
+        pixel_size: None,
         pattern: STRIPES.into(),
         solid: false,
         loops,

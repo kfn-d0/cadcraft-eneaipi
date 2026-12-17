@@ -195,9 +195,9 @@ fn separate(s: &mut Session, handle: Handle) -> Result<Vec<Handle>> {
 }
 
 /// Pattern, scale and angle (degrees) from the parameters.
-fn properties(h: &mut Hatch, p: &Value) {
+fn properties(h: &mut Hatch, p: &Value, local: Option<&[cadcraft_doc::library::PatternLine]>) {
     if let Some(v) = str_param(p, "pattern") {
-        set_pattern(h, v);
+        set_pattern(h, v, local);
     }
     if let Some(x) = p.get("scale").and_then(Value::as_f64).filter(|x| x.is_finite() && *x > 0.0) {
         h.scale = x;
@@ -222,24 +222,27 @@ pub(crate) fn takes_pattern(h: &Hatch, name: &str) -> bool {
 
 /// Give `h` the pattern called `name` (HATCHEDIT's and Properties' pattern edit); false, and
 /// nothing changes, for a blank name or one the hatch can't take ([`takes_pattern`]).
-pub(crate) fn set_pattern(h: &mut Hatch, name: &str) -> bool {
+pub(crate) fn set_pattern(h: &mut Hatch, name: &str, local: Option<&[cadcraft_doc::library::PatternLine]>) -> bool {
     let name = name.trim();
-    if name.is_empty() || !takes_pattern(h, name) {
+    if name.is_empty() || (local.is_none() && !takes_pattern(h, name)) {
         return false;
     }
     // A DWG can embed its own definition under a standard name. Reapplying
     // that name must not replace its spacing or dash lengths with our library's.
     let same = h.pattern.eq_ignore_ascii_case(name);
+    let keep_lines = same && !h.pattern_lines.is_empty();
     h.pattern = name.to_ascii_uppercase();
     h.solid = h.pattern == "SOLID";
     // A named pattern, SOLID included, replaces the gradient fill; the renderer draws the
     // gradient first when it is set.
     h.gradient = None;
-    if !h.solid && !same {
+    if !h.solid && !keep_lines {
         // A library pattern is drawn from the library; a loaded .pat pattern brings its lines;
         // any other name is the hatch's own and keeps its definition.
         if cadcraft_doc::library::pattern(&h.pattern).is_some() {
             h.pattern_lines.clear();
+        } else if let Some(lines) = local {
+            h.pattern_lines = lines.to_vec();
         } else if let Some(user) = super::patfile::user_pattern(&h.pattern) {
             h.pattern_lines = user.lines;
         }
@@ -398,7 +401,7 @@ fn boundary_changes(s: &Session, p: &Value, hs: &[Handle]) -> Result<(Vec<HatchL
         }
         let count = hs
             .first()
-            .and_then(|h| s.doc().ok()?.entity(*h))
+            .and_then(|h| s.try_doc()?.entity(*h))
             .and_then(|e| match &e.kind {
                 EntityKind::Hatch(h) => Some(h.loops.len()),
                 _ => None,
@@ -482,7 +485,9 @@ pub(super) fn run_hatchedit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // Like the prompt: a pattern must be one CADCraft defines, SOLID, or the hatches' own (a
     // pattern read from a file keeps its definition).
+    let local = str_param(p, "pattern").and_then(|n| super::drawing_lines(s.try_doc()?, n.trim()));
     if let Some(up) = str_param(p, "pattern").map(|v| v.trim().to_ascii_uppercase()).filter(|v| !v.is_empty())
+        && local.is_none()
         && !defined_pattern(&up)
     {
         let d = s.doc()?;
@@ -510,7 +515,7 @@ pub(super) fn run_hatchedit(s: &mut Session, p: &Value) -> Result<Value> {
                 notes.push(format!("Hatch {}: {missing} new boundary loop(s) could not be linked; it is now non-associative.", handle.hex()));
             }
         }
-        properties(&mut h, p);
+        properties(&mut h, p, local.as_deref());
         if let Some(g) = &grad {
             g.apply(&mut h);
         }
@@ -599,13 +604,13 @@ pub(crate) struct HatchEditM {
 impl HatchEditM {
     pub(crate) fn new(s: &Session) -> Self {
         let hatches = s
-            .doc()
+            .try_doc()
             .map(|d| s.selection().into_iter().filter(|h| matches!(d.entity(*h).map(|e| &e.kind), Some(EntityKind::Hatch(_)))).collect())
             .unwrap_or_default();
         HatchEditM { hatches, ask: Ask::Option, props: serde_json::Map::new() }
     }
     fn first(&self, s: &Session) -> Option<Hatch> {
-        let d = s.doc().ok()?;
+        let d = s.try_doc()?;
         self.hatches.iter().find_map(|h| match &d.entity(*h)?.kind {
             EntityKind::Hatch(x) => Some(x.clone()),
             _ => None,
@@ -723,7 +728,10 @@ impl Interactive for HatchEditM {
             (Ask::Pattern, _) => {
                 if let Some(t) = text.filter(|t| !t.is_empty()) {
                     let up = t.to_ascii_uppercase();
-                    if cadcraft_doc::library::pattern(&up).is_none() && super::patfile::user_pattern(&up).is_none() {
+                    if cadcraft_doc::library::pattern(&up).is_none()
+                        && super::patfile::user_pattern(&up).is_none()
+                        && super::drawing_lines(s.doc()?, &up).is_none()
+                    {
                         s.echo(format!("Unknown pattern {up}."));
                         return Ok(Step::Continue);
                     }

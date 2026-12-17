@@ -189,7 +189,7 @@ impl AttribPick {
         }
         self.charge(1u64.saturating_add(len_u64(e.common.anno_scales.len())))?;
         let scale = match view {
-            AnnoView::Sheet => return Some(AnnoDraw::Scaled(1.0)),
+            AnnoView::Sheet => return Some(AnnoDraw::Scaled { factor: 1.0, by: e.common.moved_at_factor(1.0) }),
             AnnoView::Viewport(v) => v,
             AnnoView::Model => self.current_scale(d)?,
         };
@@ -390,10 +390,10 @@ impl AttribPick {
         if !self.reference_shown(d, e, click.frozen)? {
             return Some(false);
         }
-        let f = match self.anno_mode(d, e, click.anno)? {
+        let (f, p) = match self.anno_mode(d, e, click.anno)? {
             AnnoDraw::Hidden => return Some(false),
-            AnnoDraw::Scaled(f) if f.is_finite() && f > 0.0 => f,
-            _ => 1.0,
+            AnnoDraw::Scaled { factor: f, by } if f.is_finite() && f > 0.0 => (f, p - by),
+            _ => (1.0, p),
         };
         if attmode == 0 {
             return Some(false);
@@ -653,6 +653,8 @@ fn build_chunk(items: &[Arc<Entity>], pick: &mut AttribPick, mut progress: Chunk
         // A reference whose attributes are all constant has nothing to edit; one whose text is
         // nowhere (no finite anchor) can't be under a click.
         let (true, Some(reach)) = (editable, reach) else { continue };
+        // A scale may have its own translated position outside the unshifted bounds.
+        let reach = if e.common.anno_moves.is_empty() { reach } else { Reach::Anywhere };
         match reach {
             Reach::Anywhere => progress.targets.anywhere = true,
             Reach::Within(b) => progress.targets.reach = progress.targets.reach.union(&b),
@@ -955,6 +957,8 @@ mod tests {
             style: "Standard".into(),
             halign: HAlign::Left,
             valign: VAlign::Baseline,
+            backwards: false,
+            upside_down: false,
         }
     }
 
@@ -1030,6 +1034,7 @@ mod tests {
             contents: "AAAA".into(),
             line_spacing: 1.0,
             line_spacing_exact: false,
+            background: None,
             columns: None,
         };
         let mut a = attrib(text(Vec3::new(100.0, 0.0, 0.0), "AAAA", 1.0));
@@ -1094,6 +1099,7 @@ mod tests {
             contents: "A".into(),
             line_spacing: 1.0,
             line_spacing_exact: false,
+            background: None,
             columns: None,
         };
         multi.multiline = Some(cadcraft_doc::MultilineAttrib { mtext, read_as: "A".into() });
@@ -1132,6 +1138,7 @@ mod tests {
                 contents: "A\\NB".into(),
                 line_spacing: 1.0,
                 line_spacing_exact: false,
+                background: None,
                 columns: Some(cadcraft_doc::MTextColumns {
                     kind: cadcraft_doc::MTextColumnType::Static,
                     count: 2,
@@ -1191,6 +1198,7 @@ mod tests {
             contents: "A".into(),
             line_spacing: 1.0,
             line_spacing_exact: false,
+            background: None,
             columns: None,
         };
         a.multiline = Some(cadcraft_doc::MultilineAttrib { mtext, read_as: big });
@@ -1222,6 +1230,7 @@ mod tests {
             contents: "A".into(),
             line_spacing: 1.0,
             line_spacing_exact: false,
+            background: None,
             columns: None,
         };
         let mut a = attrib(text(Vec3::new(10.0, 0.0, 0.0), "A", 1.0));

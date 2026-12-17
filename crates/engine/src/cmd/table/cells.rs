@@ -442,6 +442,7 @@ fn cell_mtext(s: &Session, (h, r, c): (Handle, usize, usize)) -> Option<MText> {
     let cell = cadcraft_render::table_cell_text(d, t, r, c)?;
     let contents = t.cells.get(r).and_then(|row| row.get(c)).map(|x| x.formula.clone().unwrap_or_else(|| x.text.clone())).unwrap_or_default();
     Some(MText {
+        background: None,
         insert: Vec3::new(cell.text.at.x, cell.text.at.y, 0.0),
         height: cell.text.height,
         width: cell.width,

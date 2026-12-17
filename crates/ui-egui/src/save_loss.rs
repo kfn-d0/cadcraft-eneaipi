@@ -94,7 +94,7 @@ impl CadApp {
     pub(crate) fn save_as_user(&mut self, params: Value) -> Result<Value, String> {
         let (version, lost) = loss_on_save_as(&self.session, &params).map_err(|e| e.to_string())?;
         if lost.is_empty() {
-            return self.run("saveas", params);
+            return self.save_as_checked(params);
         }
         let uid = self.session.state().map_err(|e| e.to_string())?.uid;
         let path = params["path"].as_str().unwrap_or_default().to_string();
@@ -124,18 +124,30 @@ impl CadApp {
                 if let Some(params) = save_as {
                     self.confirm_save_as(loss, version, params);
                 } else {
+                    let path = loss.path.clone();
                     self.save_loss_accepted = Some(loss);
-                    let _ = self.run("qsave", json!({}));
+                    // A file another program changed meanwhile is asked about next.
+                    if !self.hold_changed_save(&path, crate::save_changed::Save::Qsave) {
+                        let _ = self.run("qsave", json!({}));
+                    }
                 }
             }
         }
     }
 
+    fn save_as_checked(&mut self, params: Value) -> Result<Value, String> {
+        if let Some(path) = params["path"].as_str()
+            && self.hold_changed_save(path, crate::save_changed::Save::SaveAs(params.clone()))
+        {
+            return Ok(Value::Null);
+        }
+        self.run("saveas", params)
+    }
     fn confirm_save_as(&mut self, loss: Accepted, version: Version, params: Value) {
         // A new loss while the warning was open needs a new answer.
         match loss_on_save_as(&self.session, &params) {
             Ok((now, lost)) if now == version && lost == loss.lost => {
-                if self.run("saveas", params).is_ok() {
+                if self.save_as_checked(params).is_ok() {
                     self.save_loss_accepted = Some(loss);
                 }
             }
@@ -146,7 +158,7 @@ impl CadApp {
         }
     }
 
-    fn activate_doc(&mut self, i: usize) {
+    pub(crate) fn activate_doc(&mut self, i: usize) {
         if self.session.active != i {
             let _ = self.run("document.switch", json!({ "index": i }));
         }

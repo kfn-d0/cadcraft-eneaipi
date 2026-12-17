@@ -540,11 +540,7 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             let name = format.suggested_name(title.as_deref());
             // Bound to this drawing: the answer saves it, not whichever drawing is active then.
             app.pick_then(Pick::Save(name), |app, p| {
-                let params = if app.session.state().is_ok_and(|s| s.path.is_none()) {
-                    crate::exchange::version_params(&app.ui, &p)
-                } else {
-                    json!({"path":p})
-                };
+                let params = crate::exchange::version_params(&app.ui, &p);
                 app.save_as_user(params)
             })
             .unwrap_or(Ok(Value::Null))

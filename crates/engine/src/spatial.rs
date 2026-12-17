@@ -45,6 +45,7 @@ struct ChunkIx {
     tree_bounds: Vec<Bounds2>,
     /// Local indices of xlines and rays (unbounded; always candidates for pick and crossing).
     infinite: Vec<u32>,
+    references: Vec<u32>,
     /// The union of the chunk's tree items (`None` when none is bounded): [`TopDown`] skips a
     /// chunk whose union misses the query.
     envelope: Option<AABB<[f64; 2]>>,
@@ -65,6 +66,7 @@ fn touches(b: &Bounds2, env: &AABB<[f64; 2]>) -> bool {
 impl ChunkIx {
     fn build(d: &Drawing, key: usize, items: &[Arc<Entity>]) -> ChunkIx {
         let mut infinite = Vec::new();
+        let mut references = Vec::new();
         // One block-bounds cache for the chunk: references to the same block measure it once.
         let mut cache = BlockBoundsCache::default();
         let mut bounds = Vec::with_capacity(items.len());
@@ -72,6 +74,8 @@ impl ChunkIx {
         for (i, e) in items.iter().enumerate() {
             if matches!(e.kind, EntityKind::XLine(_) | EntityKind::Ray(_)) {
                 infinite.push(u32::try_from(i).unwrap_or(u32::MAX));
+            } else if matches!(e.kind, EntityKind::Insert(_)) {
+                references.push(u32::try_from(i).unwrap_or(u32::MAX));
             }
             let sel_b = crate::select::select_bounds_cached(d, e, None, &mut cache);
             let snap_b = crate::select::snap_bounds(d, e, Some(sel_b));
@@ -90,7 +94,7 @@ impl ChunkIx {
                 })
                 .collect(),
         );
-        ChunkIx { tree, key, ents: items.to_vec(), bounds, tree_bounds, infinite, envelope }
+        ChunkIx { tree, key, ents: items.to_vec(), bounds, tree_bounds, infinite, references, envelope }
     }
 }
 
@@ -114,6 +118,7 @@ pub struct SpatialIndex {
     chunks: Vec<(u32, Arc<ChunkIx>)>,
     /// Draw indices of xlines and rays.
     infinite: Vec<u32>,
+    references: Vec<u32>,
     len: usize,
 }
 
@@ -155,6 +160,7 @@ impl SpatialIndex {
             chunks.push((offset, c));
             offset = offset.saturating_add(n);
         }
+        let references = chunks.iter().flat_map(|(off, c)| c.references.iter().map(move |i| off + i)).collect();
         let infinite = chunks.iter().flat_map(|(off, c)| c.infinite.iter().map(move |i| off + i)).collect();
         SpatialIndex {
             store: store.clone(),
@@ -167,6 +173,7 @@ impl SpatialIndex {
             hidden_layers: hidden_layers(d).map(str::to_owned).collect(),
             text_heights: text_heights(d).collect(),
             chunks,
+            references,
             infinite,
             len: offset as usize,
         }
@@ -207,6 +214,19 @@ impl SpatialIndex {
     /// The bounds of the entity at draw index `i` (as [`cadcraft_doc::entity_bounds`] computes them).
     pub fn bounds(&self, i: u32) -> Bounds2 {
         self.locate(i).and_then(|(c, l)| c.bounds.get(l).copied()).unwrap_or(Bounds2::EMPTY)
+    }
+
+    /// Cutting edges inside references share one work limit in drawing order.
+    /// Include even distant references so zoom and index use cannot change that order.
+    pub(crate) fn cutting_candidates(&self, b: &Bounds2) -> Option<Vec<u32>> {
+        let mut ids = self.query(b, true)?;
+        if self.references.is_empty() {
+            return Some(ids);
+        }
+        ids.extend_from_slice(&self.references);
+        ids.sort_unstable();
+        ids.dedup();
+        Some(ids)
     }
 
     /// Draw indices (ascending) of entities whose bounds touch `b`, optionally with the infinite

@@ -663,6 +663,9 @@ impl PlotM {
             o.insert("margins".into(), json!(m));
         }
         let unit = self.unit_mm(s);
+        if self.on_layout(s) && self.a.area == Some(Area::Layout) {
+            o.insert("plotArea".into(), json!("layout"));
+        }
         if !self.on_layout(s) {
             let (area, window) = match self.a.area.unwrap_or(Area::Display) {
                 Area::Extents => ("extents", None),

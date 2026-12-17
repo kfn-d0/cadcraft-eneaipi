@@ -44,7 +44,7 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
     let query = bounds.map_or(Bounds2::EMPTY, |b| b.expand(1e-8 * (1.0 + b.min.len().max(b.max.len()))));
     let store = d.space(&space).ok_or(EngineError::NoDocument)?;
     let frozen = s.state()?.viewport_frozen();
-    let candidates = crate::select::candidates(d, &space, &ix, &query, true, false).ok_or(EngineError::NoDocument)?;
+
     let mut out = Vec::new();
     // One bound for the objects visited inside all the references together: Quick mode looks at
     // every reference of the space on every preview, so a bound for each reference alone would
@@ -93,8 +93,16 @@ pub(crate) fn edge_segments_over(s: &Session, edges: Edges, exclude: Handle, ove
         }
         // Every object is an edge (Quick mode, run on every preview): walk the space as it is.
         None => {
-            for (e, _) in candidates {
-                visit(e);
+            if let Some(ix) = ix
+                && let Some(ids) = ix.cutting_candidates(&query)
+            {
+                for e in ids.into_iter().filter_map(|i| ix.entity(i)) {
+                    visit(e);
+                }
+            } else {
+                for e in store.iter() {
+                    visit(e);
+                }
             }
         }
     }

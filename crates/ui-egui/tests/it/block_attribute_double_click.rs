@@ -303,11 +303,23 @@ fn double_clicking_fit_attribute_text_opens_the_editor() {
         a.text.value = "7".into();
     });
     let at = Vec2::new(150.0, 20.5);
+    // Ordinary picking now includes the entire Fit text box. Keep the fallback
+    // case by clipping around the text so ordinary picking tests only strokes.
+    assert!(matches!(picked_kind(&app, at), Some(EntityKind::Insert(_))));
+    app.session
+        .doc_mut()
+        .unwrap()
+        .modify_entity(reference, |e| {
+            if let EntityKind::Insert(i) = &mut e.kind {
+                i.clip = Some(ClipBoundary::new(vec![Vec2::new(-1.0, -1.0), Vec2::new(101.0, 25.0)]));
+            }
+        })
+        .unwrap();
     assert!(drawn_box(&app, reference, "NO").contains(at), "the click is on the drawn text");
-    // Since #3506 the extents of Fit text span its two points too, so the reference's bounds now
-    // reach the click as well; what matters here is that the double-click finds the attribute.
+    app.session.execute("view.set", &json!({ "center": [150,20], "height": 30 })).unwrap();
+    let at = between_strokes(&app, reference, "NO", |picked| picked.is_none());
     assert_eq!(picked_kind(&app, at), None, "no object is picked there");
-    app.session.execute("view.set", &json!({ "center": [150, 20], "height": 30 })).unwrap();
+    app.session.execute("view.set", &json!({ "center": [at.x, at.y], "height": 30 })).unwrap();
     app.canvas.zoom_pending = false;
     let mut h = harness(app);
     double_click(&mut h, at);
@@ -644,6 +656,9 @@ fn double_clicking_long_multiline_text_opens_the_editor() {
     let (mut app, reference) = app_with_reference();
     // Over 10,000 bytes is valid text, drawn like any other; the old byte guard made it
     // unclickable rather than bounding the work.
+    // The new extents estimate allows for the widest glyph. A wide style
+    // keeps this click beyond that estimate and exercises the fallback.
+    app.run("style", json!({"name":"Standard","widthFactor":2})).unwrap();
     let contents = "A".repeat(12_000);
     let m = MText {
         background: None,

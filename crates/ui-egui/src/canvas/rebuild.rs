@@ -249,7 +249,7 @@ mod tests {
         };
         let list = cadcraft_render::build(&doc, &Space::Model, &Options::default());
         let mut converting = 0;
-        let Some(_) = crate::gpu::build_mesh_until(&list, Vec2::ZERO, Rgb(0, 0, 0), false, || {
+        let Some(_) = crate::gpu::drawing_mesh_until(&list, Vec2::ZERO, Rgb(0, 0, 0), false, || {
             converting += 1;
             false
         }) else {
@@ -264,7 +264,7 @@ mod tests {
         }) else {
             panic!("never cancelled")
         };
-        assert!(built.mesh.is_some_and(|m| m.data.line_vertices() >= 2));
+        assert!(built.mesh.is_some_and(|m| m.data.quad_instances() == 1));
         assert_eq!(checks, 1 + converting + 1);
         // Cancelled at any of them: nothing, and it is not asked again.
         for when in 1..=checks {

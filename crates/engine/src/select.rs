@@ -474,6 +474,10 @@ fn insert_text_outlines(d: &Drawing, e: &Entity, ins: &cadcraft_doc::Insert, vie
 
 /// The turned box around an attribute's (or attribute definition's) text, multiline or not.
 fn attribute_box(d: &Drawing, a: &cadcraft_doc::Attrib) -> Option<Vec<Vec2>> {
+    // Avoid copying an unbounded column array for a synthetic pick outline.
+    if a.multiline.as_ref().and_then(|m| m.mtext.columns.as_ref()).is_some_and(|c| c.heights.len() > 100) {
+        return None;
+    }
     match a.multiline_text() {
         Some(t) => mtext_box(d, &t),
         None => plain_text_box(d, &a.text),

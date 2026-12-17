@@ -216,7 +216,7 @@ fn esc_while_recording_leaves_the_attribute_dialog_open() {
     app.run("setvar", json!({ "name": "ATTDIA", "value": 1 })).unwrap();
     let a = app.run("attdef", json!({ "tag": "A", "prompt": "Room", "default": "101", "at": [0, 2] })).unwrap();
     app.run("block", json!({ "name": "T", "base": [0, 0], "handles": [a["handle"]], "keep": "delete" })).unwrap();
-    app.start("insert");
+    app.start("-insert");
     app.cmdline("T");
     for i in [Input::Point(Vec2::new(50.0, 0.0)), Input::Enter, Input::Enter, Input::Enter] {
         app.session.input(i).unwrap();

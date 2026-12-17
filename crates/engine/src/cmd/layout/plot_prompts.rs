@@ -663,7 +663,9 @@ impl PlotM {
             o.insert("margins".into(), json!(m));
         }
         let unit = self.unit_mm(s);
-        if self.on_layout(s) && self.a.area == Some(Area::Layout) {
+        // An explicit layout area disables fitting in the plotter. Keep the
+        // requested fit when plotting on a new device or turning the paper.
+        if self.on_layout(s) && self.a.area == Some(Area::Layout) && self.scale(s) != Scale::Fit {
             o.insert("plotArea".into(), json!("layout"));
         }
         if !self.on_layout(s) {

@@ -25,15 +25,18 @@ pub const MIN_INDEXED: usize = 256;
 /// Indexes kept alive (open drawings × spaces, plus a few undo states).
 const CACHE_SIZE: usize = 4;
 
-/// Tree items carry (chunk serial, index within the chunk); draw indices are derived at query
-/// time so inserting or removing entities never invalidates other chunks' items.
-type Item = GeomWithData<Rectangle<[f64; 2]>, (u32, u32)>;
+/// Local entity index within an immutable store chunk. Each chunk has at most
+/// 1024 entities. Sharing its bulk-loaded tree avoids copying a drawing-wide
+/// index and avoids rstar's insert-after-remove panic (#2468).
+type Item = GeomWithData<Rectangle<[f64; 2]>, u32>;
 
-static NEXT_SERIAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+fn chunk_tree(items: Vec<Item>) -> RTree<Item> {
+    RTree::bulk_load(items)
+}
 
 /// One store chunk's entities and bounds, shared between successive indexes while unchanged.
 struct ChunkIx {
-    serial: u32,
+    tree: RTree<Item>,
     key: usize,
     ents: Vec<Arc<Entity>>,
     /// Selection bounds for each entity in the chunk (drawn geometry, tight lines).
@@ -47,7 +50,7 @@ struct ChunkIx {
     envelope: Option<AABB<[f64; 2]>>,
 }
 
-/// The tree envelope of an entity's bounds, as [`ChunkIx::items`] stores it (`None` when empty).
+/// The tree envelope of an entity's bounds, as the chunk stores it (`None` when empty).
 fn rect(b: &Bounds2) -> Option<AABB<[f64; 2]>> {
     (!b.is_empty()).then(|| Rectangle::from_corners([b.min.x, b.min.y], [b.max.x, b.max.y]).envelope())
 }
@@ -77,18 +80,21 @@ impl ChunkIx {
         }
         // The union of what the tree holds (the snap bounds), as `TopDown` tests against it.
         let envelope = tree_bounds.iter().filter_map(rect).reduce(|a, b| a.merged(&b));
-        let serial = NEXT_SERIAL.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        ChunkIx { serial, key, ents: items.to_vec(), bounds, tree_bounds, infinite, envelope }
-    }
-    fn items(&self) -> impl Iterator<Item = Item> + '_ {
-        self.tree_bounds.iter().enumerate().filter(|(_, b)| !b.is_empty()).map(|(i, b)| {
-            GeomWithData::new(Rectangle::from_corners([b.min.x, b.min.y], [b.max.x, b.max.y]), (self.serial, u32::try_from(i).unwrap_or(u32::MAX)))
-        })
+        let tree = chunk_tree(
+            tree_bounds
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| !b.is_empty())
+                .map(|(i, b)| {
+                    GeomWithData::new(Rectangle::from_corners([b.min.x, b.min.y], [b.max.x, b.max.y]), u32::try_from(i).unwrap_or(u32::MAX))
+                })
+                .collect(),
+        );
+        ChunkIx { tree, key, ents: items.to_vec(), bounds, tree_bounds, infinite, envelope }
     }
 }
 
-/// An R-tree over one space's entity bounds. Built incrementally from the previous index: only
-/// store chunks that changed are re-measured and patched into the tree.
+/// One space's entity bounds. Only changed chunks are re-measured and re-indexed.
 pub struct SpatialIndex {
     store: EntityStore,
     blocks: BTreeMap<String, Arc<Block>>,
@@ -101,9 +107,6 @@ pub struct SpatialIndex {
     hidden_layers: Vec<String>,
     /// (draw index of the chunk's first entity, chunk), in draw order.
     chunks: Vec<(u32, Arc<ChunkIx>)>,
-    /// Chunk serial → draw offset.
-    offsets: std::collections::HashMap<u32, u32>,
-    tree: RTree<Item>,
     /// Draw indices of xlines and rays.
     infinite: Vec<u32>,
     len: usize,
@@ -116,28 +119,6 @@ fn anno_key(d: &Drawing) -> (u64, bool) {
 
 fn hidden_layers(d: &Drawing) -> impl Iterator<Item = &str> {
     d.layers.iter().filter(|l| !l.visible()).map(|l| l.name.as_str())
-}
-
-/// A copy of `tree` with `removed` taken out and `inserted` added, or `None` when the caller must
-/// bulk-load instead. rstar 0.13 can panic ("This is a bug in rstar.") when inserting after removals
-/// in a bulk-loaded tree (#2468), and picking is outside the command guard, so that panic would end
-/// the app. The web build can't catch a panic, so it always bulk-loads.
-fn patch_tree(tree: &RTree<Item>, removed: impl Iterator<Item = Item>, inserted: impl Iterator<Item = Item>) -> Option<RTree<Item>> {
-    if cfg!(target_arch = "wasm32") {
-        return None;
-    }
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let mut tree = tree.clone();
-        for it in removed {
-            tree.remove(&it);
-        }
-        for it in inserted {
-            tree.insert(it);
-        }
-        tree
-    }))
-    .map_err(|_| log::warn!("spatial index: rstar failed to patch the tree; rebuilding it"))
-    .ok()
 }
 
 impl SpatialIndex {
@@ -153,32 +134,16 @@ impl SpatialIndex {
         let old: std::collections::HashMap<usize, Arc<ChunkIx>> =
             prev.map(|p| p.chunks.iter().map(|(_, c)| (c.key, c.clone())).collect()).unwrap_or_default();
         let mut chunks = Vec::new();
-        let mut fresh = Vec::new();
-        let mut kept = std::collections::HashSet::new();
         let mut offset = 0u32;
         for (key, items) in store.chunk_slices() {
             let c = match old.get(&key) {
-                Some(c) if c.ents.len() == items.len() => {
-                    kept.insert(c.serial);
-                    c.clone()
-                }
-                _ => {
-                    let c = Arc::new(ChunkIx::build(d, key, items));
-                    fresh.push(c.clone());
-                    c
-                }
+                Some(c) if c.ents.len() == items.len() => c.clone(),
+                _ => Arc::new(ChunkIx::build(d, key, items)),
             };
             let n = u32::try_from(c.ents.len()).unwrap_or(u32::MAX);
             chunks.push((offset, c));
             offset = offset.saturating_add(n);
         }
-        // Patch the previous tree when most of it survives; otherwise bulk-load.
-        let patched = prev.filter(|_| kept.len() * 2 >= chunks.len().max(1)).and_then(|p| {
-            let removed = p.chunks.iter().filter(|(_, c)| !kept.contains(&c.serial)).flat_map(|(_, c)| c.items());
-            patch_tree(&p.tree, removed, fresh.iter().flat_map(|c| c.items()))
-        });
-        let tree = patched.unwrap_or_else(|| RTree::bulk_load(chunks.iter().flat_map(|(_, c)| c.items()).collect()));
-        let offsets = chunks.iter().map(|(off, c)| (c.serial, *off)).collect();
         let infinite = chunks.iter().flat_map(|(off, c)| c.infinite.iter().map(move |i| off + i)).collect();
         SpatialIndex {
             store: store.clone(),
@@ -189,8 +154,6 @@ impl SpatialIndex {
             anno: anno_key(d),
             hidden_layers: hidden_layers(d).map(str::to_owned).collect(),
             chunks,
-            offsets,
-            tree,
             infinite,
             len: offset as usize,
         }
@@ -245,12 +208,15 @@ impl SpatialIndex {
         }
         let env = query_envelope(b)?;
         let mut out: Vec<u32> = Vec::new();
-        for it in self.tree.locate_in_envelope_intersecting(env) {
-            if out.len() >= cap {
-                return Some(None);
+        for (off, chunk) in &self.chunks {
+            if chunk.envelope.is_none_or(|r| !r.intersects(&env)) {
+                continue;
             }
-            if let Some(off) = self.offsets.get(&it.data.0) {
-                out.push(off + it.data.1);
+            for it in chunk.tree.locate_in_envelope_intersecting(env) {
+                if out.len() >= cap {
+                    return Some(None);
+                }
+                out.push(off + it.data);
             }
         }
         if with_infinite {
@@ -504,13 +470,13 @@ mod tests {
         Some(Arc::new(SpatialIndex::build(d, &d.model)))
     }
 
-    /// The edits of #2468, on rstar alone: its insert panics for seed 8. A failed patch falls back
-    /// to a bulk load, and every tree holds exactly the live items.
+    /// Repeat the edits of #2468, including seed 8 that used to panic on insertion.
+    /// After each edit the immutable indexes must contain exactly the live items.
     #[test]
-    fn rstar_patch_failures_fall_back_to_a_rebuild() {
+    fn replacing_chunk_indexes_keeps_every_live_item() {
         fn item(r: &mut Rng, s: u32, i: u32) -> Item {
             let (x, y, w, h) = (r.f() * 1000.0, r.f() * 1000.0, r.f() * 50.0, r.f() * 50.0);
-            GeomWithData::new(Rectangle::from_corners([x, y], [x + w, y + h]), (s, i))
+            GeomWithData::new(Rectangle::from_corners([x, y], [x + w, y + h]), s * 1024 + i)
         }
         for seed in 1..=10u64 {
             let mut r = Rng(seed * 7919);
@@ -521,16 +487,15 @@ mod tests {
                     (0..n).map(|i| item(&mut r, s, i)).collect()
                 })
                 .collect();
-            let mut tree = RTree::bulk_load(chunks.iter().flatten().cloned().collect());
+            let mut trees: Vec<_> = chunks.iter().cloned().map(chunk_tree).collect();
             for serial in (n_chunks..).take(300) {
                 let c = (r.f() * chunks.len() as f64) as usize;
                 let n = (chunks[c].len() as i64 + if r.f() < 0.5 { -1 } else { 1 }).max(0) as u32;
                 let fresh: Vec<Item> = (0..n).map(|i| item(&mut r, serial, i)).collect();
-                let patched = patch_tree(&tree, chunks[c].iter().cloned(), fresh.iter().cloned());
+                trees[c] = chunk_tree(fresh.clone());
                 chunks[c] = fresh;
-                tree = patched.unwrap_or_else(|| RTree::bulk_load(chunks.iter().flatten().cloned().collect()));
-                let mut held: Vec<(u32, u32)> = tree.iter().map(|it| it.data).collect();
-                let mut live: Vec<(u32, u32)> = chunks.iter().flatten().map(|it| it.data).collect();
+                let mut held: Vec<u32> = trees.iter().flat_map(|tree| tree.iter().map(|it| it.data)).collect();
+                let mut live: Vec<u32> = chunks.iter().flatten().map(|it| it.data).collect();
                 held.sort_unstable();
                 live.sort_unstable();
                 assert_eq!(held, live, "seed {seed}, serial {serial}");

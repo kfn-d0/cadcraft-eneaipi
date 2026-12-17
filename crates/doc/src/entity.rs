@@ -641,7 +641,11 @@ impl EntityKind {
             EntityKind::MLeader(m) => m.leaders.iter().flat_map(|l| l.iter().map(|v| v.xy())).chain(std::iter::once(m.landing.xy())).collect(),
             EntityKind::Hatch(h) => {
                 let b = Bounds2::from_points(h.loops.iter().flat_map(|l| l.vertices.iter().map(|v| v.p)));
-                vec![b.center()]
+                let mut grips = vec![b.center()];
+                if !b.is_empty() && b.width() > 0.0 && b.height() > 0.0 {
+                    grips.extend(b.corners());
+                }
+                grips
             }
             EntityKind::Solid(s) | EntityKind::Trace(s) => s.corners.iter().map(|c| c.xy()).collect(),
             EntityKind::Face3d(f) => f.corners.iter().map(|c| c.xy()).collect(),

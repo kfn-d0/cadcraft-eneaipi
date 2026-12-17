@@ -197,7 +197,7 @@ fn picks_preview(
             let Some(i) = target else { continue };
             let Some((ph, piece)) = live.get(i).cloned() else { continue };
             overlay.insert(*h, live.clone());
-            let Ok(cut) = edge_segments_over(s, edges, ph, &overlay) else { continue };
+            let Ok(cut) = edge_segments_over(s, edges, ph, &overlay, extending) else { continue };
             if extending {
                 if let Ok(grown) = extend_kind(&piece, *x, &cut) {
                     out.extend(uncovered(d, &entity(ph, &grown), std::slice::from_ref(&piece), px).into_iter().map(|k| (*h, k)));
@@ -374,6 +374,7 @@ struct CutCache {
     h: Handle,
     quick: bool,
     implied: bool,
+    extending: bool,
     cut: Vec<Segment>,
 }
 
@@ -387,17 +388,18 @@ impl TrimM {
     fn change(&self, s: &Session, h: Handle, cursor: Vec2) -> Option<Vec<EntityKind>> {
         let (quick, implied) = (quick_mode(s), edge_mode(s));
         let doc = Arc::as_ptr(&s.state().ok()?.doc) as usize;
+        let extending = self.extending(s);
         let mut cache = self.cut.borrow_mut();
-        if !cache.as_ref().is_some_and(|c| c.doc == doc && c.h == h && c.quick == quick && c.implied == implied) {
-            let cut = edge_segments(s, self.edges(quick, implied), h).ok()?;
-            *cache = Some(CutCache { doc, h, quick, implied, cut });
+        if !cache.as_ref().is_some_and(|c| c.doc == doc && c.h == h && c.quick == quick && c.implied == implied && c.extending == extending) {
+            let cut = edge_segments(s, self.edges(quick, implied), h, extending).ok()?;
+            *cache = Some(CutCache { doc, h, quick, implied, extending, cut });
         }
         let cut = &cache.as_ref()?.cut;
         let d = s.doc().ok()?;
         let e = d.entity(h)?;
         // Half a pixel: finer than the eye can tell apart, coarse enough to stay quick.
         let tol = (s.pixel_size() / 2.0).max(1e-9);
-        let part = if self.extending(s) {
+        let part = if extending {
             let grown = Entity { kind: extended(s, h, cursor, cut).ok()?, ..(**e).clone() };
             uncovered(d, &grown, std::slice::from_ref(&e.kind), tol)
         } else {
@@ -557,7 +559,7 @@ impl Interactive for TrimM {
         self.cut.take();
         let quick = quick_mode(s);
         let implied = edge_mode(s);
-        let extending = self.extend;
+        let extending = self.extending(s);
         match self.stage.clone() {
             Stage::Mode | Stage::Project | Stage::Edge => self.option(s, i),
             Stage::Edges(mut picked) => {
@@ -667,7 +669,6 @@ impl Interactive for TrimM {
                         self.stage = if quick { Stage::QuickFence(p) } else { Stage::Crossing(Some(p)) };
                         return Ok(Step::Continue);
                     };
-                    let extending = self.extending(s);
                     let r = self.step(s, |m, s| apply(s, h, p, extending, m.edges(quick, implied), quick).map(|_| ()));
                     if let Err(e) = r {
                         s.echo(e.to_string());
@@ -726,7 +727,7 @@ impl Interactive for TrimM {
             return None;
         }
         let px = (s.pixel_size() / 2.0).max(1e-9);
-        Some(picks_preview(s, &work, self.extend, self.edges(quick, implied), quick, tol, px))
+        Some(picks_preview(s, &work, self.extending(s), self.edges(quick, implied), quick, tol, px))
     }
     fn preview(&self, _s: &Session, c: Vec2) -> Vec<EntityKind> {
         match &self.stage {

@@ -23,6 +23,28 @@ impl Session {
         (p - corner).rotate(twist).x < 0.0
     }
 
+    /// Highlight the pending window or lasso without committing it or advancing a command.
+    pub fn area_preview(&self, cursor: Vec2, lasso: Option<(&[Vec2], bool)>, shift: bool) -> Vec<Handle> {
+        let mut selected = self.selection();
+        let (Some(pw), Ok(d)) = (self.pending_window, self.doc()) else { return selected };
+        let frozen = self.viewport_frozen();
+        let hits = match lasso {
+            Some((path, crossing)) => select::select_polygon_in(d, &self.space(), frozen, path, crossing),
+            None => select::select_window_in(d, &self.space(), frozen, Bounds2::new(pw.corner, cursor), self.window_is_crossing(pw.corner, cursor)),
+        };
+        let hits = cmd::groups::expand(self, hits);
+        if !pw.during_command && shift && self.settings.pickadd {
+            let removed: std::collections::HashSet<_> = hits.into_iter().collect();
+            selected.retain(|h| !removed.contains(h));
+        } else if !pw.during_command && !shift && !self.settings.pickadd {
+            return hits;
+        } else {
+            let mut known: std::collections::HashSet<_> = selected.iter().copied().collect();
+            selected.extend(hits.into_iter().filter(|h| known.insert(*h)));
+        }
+        selected
+    }
+
     /// A click with no command running: pick/toggle objects or start a selection window.
     ///
     /// PICKADD on (the default): picks add to the selection and Shift removes. PICKADD off: each pick
@@ -67,7 +89,8 @@ impl Session {
         let pickadd = self.settings.pickadd;
         let mut sel = if pickadd || shift { self.stored_selection() } else { Vec::new() };
         if shift && pickadd {
-            sel.retain(|h| !hs.contains(h));
+            let removed: std::collections::HashSet<_> = hs.into_iter().collect();
+            sel.retain(|h| !removed.contains(h));
         } else {
             sel.extend(hs);
         }

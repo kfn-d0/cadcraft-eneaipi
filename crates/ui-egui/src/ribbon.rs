@@ -886,7 +886,16 @@ fn widget_value(app: &CadApp, w: Widget) -> (String, &'static str) {
         if v.is_empty() { default.to_string() } else { v }
     };
     match w {
-        Widget::Layer => (h.str("CLAYER", "0"), "ui.dialog.layers"),
+        Widget::Layer => {
+            let selection = app.session.selection();
+            let mut layers = selection.iter().filter_map(|h| d.entity(*h).map(|e| &e.common.layer));
+            let name = match layers.next() {
+                None => h.str("CLAYER", "0"),
+                Some(first) if layers.all(|l| l.eq_ignore_ascii_case(first)) => first.clone(),
+                Some(_) => crate::tl!("Varies").to_string(),
+            };
+            (name, "ui.dialog.layers")
+        }
         Widget::Color => (color_name(h.i64("CECOLOR", 256)), "color"),
         Widget::Lineweight => (lineweight_name(h.i64("CELWEIGHT", -1)), "lweight"),
         Widget::Linetype => (by_name(&get("CELTYPE", "ByLayer")), "linetype"),
@@ -1177,7 +1186,12 @@ pub fn ribbon(app: &mut CadApp, ui: &mut egui::Ui) {
         }
         Some(Action::ToggleMinimized) => app.ui.ribbon_minimized = !app.ui.ribbon_minimized,
         Some(Action::Layer(name)) => {
-            let _ = app.run("layer.current", json!({ "name": name }));
+            let handles: Vec<_> = app.session.selection().iter().map(|h| h.hex()).collect();
+            if handles.is_empty() {
+                let _ = app.run("layer.current", json!({ "name": name }));
+            } else {
+                let _ = app.run("properties.set", json!({ "handles": handles, "layer": name }));
+            }
         }
         Some(Action::LayerToggle(name, key, value)) => {
             let _ = app.run("layer.set", json!({ "name": name, key: value }));

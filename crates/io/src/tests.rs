@@ -657,6 +657,7 @@ fn many_multileaders_among_many_styles_save_quickly() {
             text: None,
             style,
             arrow_size: 1.0,
+            underline: false,
             spline: false,
             block: None,
         })
@@ -693,6 +694,7 @@ fn a_multileaders_entity_groups_have_its_styles_landing_gap() {
         text: None,
         style: "NOTES".into(),
         arrow_size: 1.0,
+        underline: false,
         spline: false,
         block: None,
     };
@@ -3259,6 +3261,7 @@ fn mleader_is_written_as_multileader() {
         text: Some(text),
         style: "Standard".into(),
         arrow_size: 2.5,
+        underline: false,
         spline: false,
         block: None,
     };
@@ -4817,6 +4820,17 @@ fn pdf_strokes_each_transparent_primitive_inside_a_block() {
     assert_eq!(pdf_read::count(&opaque, "S"), 1, "{opaque}");
     assert_eq!(opaque, content(&crossing_block(0), false));
     assert_eq!(content(&crossing_block(50), false), opaque);
+}
+
+#[test]
+fn numeric_table_cells_show_the_saved_value_when_text_is_empty() {
+    let dxf = "0\nSECTION\n2\nENTITIES\n0\nACAD_TABLE\n100\nAcDbTable\n91\n1\n92\n2\n\
+        171\n1\n301\nCELL_VALUE\n90\n2\n140\n42.5\n304\nACVALUE_END\n\
+        171\n1\n301\nCELL_VALUE\n90\n1\n91\n7\n304\nACVALUE_END\n0\nENDSEC\n0\nEOF\n";
+    let d = read_dxf(dxf.as_bytes()).unwrap();
+    let t = first(&d, |k| if let EntityKind::Table(x) = k { Some(x.clone()) } else { None });
+    assert_eq!(t.cells[0][0].text, "42.5");
+    assert_eq!(t.cells[0][1].text, "7");
 }
 
 #[test]

@@ -168,6 +168,30 @@ fn hexes(hs: &[Handle]) -> Value {
     json!(hs.iter().map(|h| h.hex()).collect::<Vec<_>>())
 }
 
+fn fill_params(st: &HatchDlgState) -> serde_json::Map<String, Value> {
+    let f = &st.fill;
+    let mut p = serde_json::Map::new();
+    if f.gradient {
+        p.insert("name".into(), json!(gradient_name(f)));
+        p.insert("color1".into(), json!(f.color1.name()));
+        p.insert("color2".into(), json!(f.color2.name()));
+        p.insert("centered".into(), json!(f.centered));
+    } else {
+        p.insert("pattern".into(), json!(f.pattern));
+        p.insert("scale".into(), json!(f.scale));
+    }
+    p.insert("angle".into(), json!(f.angle));
+    p.insert("associative".into(), json!(f.associative));
+    p.insert("separate".into(), json!(st.separate));
+    p.insert("style".into(), json!(style_name(f.style)));
+    match (f.specified, f.origin) {
+        (true, Some(o)) => p.insert("origin".into(), json!(o)),
+        (true, None) => p.insert("originMode".into(), json!(f.origin_mode)),
+        (false, _) => p.insert("originMode".into(), json!("current")),
+    };
+    p
+}
+
 /// The command OK runs: HATCH or GRADIENT with the picks (create mode), or HATCHEDIT with what
 /// changed (edit mode). `None` when there is nothing to run.
 pub fn ok_call(st: &HatchDlgState) -> Option<(&'static str, Value)> {
@@ -183,24 +207,7 @@ pub fn ok_call(st: &HatchDlgState) -> Option<(&'static str, Value)> {
         if !st.handles.is_empty() {
             p.insert("handles".into(), hexes(&st.handles));
         }
-        if f.gradient {
-            p.insert("name".into(), json!(gradient_name(f)));
-            p.insert("color1".into(), json!(f.color1.name()));
-            p.insert("color2".into(), json!(f.color2.name()));
-            p.insert("centered".into(), json!(f.centered));
-        } else {
-            p.insert("pattern".into(), json!(f.pattern));
-            p.insert("scale".into(), json!(f.scale));
-        }
-        p.insert("angle".into(), json!(f.angle));
-        p.insert("associative".into(), json!(f.associative));
-        p.insert("separate".into(), json!(st.separate));
-        p.insert("style".into(), json!(style_name(f.style)));
-        match (f.specified, f.origin) {
-            (true, Some(o)) => p.insert("origin".into(), json!(o)),
-            (true, None) => p.insert("originMode".into(), json!(f.origin_mode)),
-            (false, _) => p.insert("originMode".into(), json!("current")),
-        };
+        p.extend(fill_params(st));
         return Some((if f.gradient { "gradient" } else { "hatch" }, Value::Object(p)));
     }
     let o = &st.opened;
@@ -319,6 +326,7 @@ pub fn start_pick(app: &mut CadApp, mode: PickMode) {
     let Some(st) = app.hatch_dlg.as_mut() else { return };
     st.picking = Some(mode);
     st.error = None;
+    let fill = Value::Object(fill_params(st));
     app.session.hatch_picks = None;
     app.ui.dialog = None;
     app.start("hatchpick");
@@ -328,11 +336,13 @@ pub fn start_pick(app: &mut CadApp, mode: PickMode) {
         PickMode::Origin => "oRigin",
         PickMode::Hatch => "Hatch",
     };
+    app.session.hatch_pick_fill = Some(fill);
     if app.session.running.is_some()
         && let Err(e) = app.session.input(cadcraft_engine::Input::Keyword(kw.into()))
     {
         app.session.echo(e.to_string());
     }
+    app.session.hatch_pick_fill = None;
 }
 
 /// Every frame: once a HATCHPICK the dialog started has ended, take its picks and bring the
@@ -525,7 +535,10 @@ fn fill_ui(ui: &mut egui::Ui, f: &mut Fill, action: &mut Action) {
             ui.add(egui::DragValue::new(&mut f.angle).speed(1.0).range(-360.0..=360.0).clamp_existing_to_range(false).suffix("°"));
             ui.end_row();
             ui.label(crate::tl!("Scale"));
-            ui.add(egui::DragValue::new(&mut f.scale).speed(0.05).range(0.0001..=1.0e6).clamp_existing_to_range(false));
+            ui.add_enabled(
+                !f.pattern.eq_ignore_ascii_case("SOLID"),
+                egui::DragValue::new(&mut f.scale).speed(0.05).range(0.0001..=1.0e6).clamp_existing_to_range(false),
+            );
             ui.end_row();
         });
     }

@@ -328,7 +328,9 @@ pub(crate) fn read(tags: &[Tag]) -> MLeader {
             clip: None,
         }
     });
+    let underline = text.as_ref().is_some_and(|t| facing_attachment(&p, t.insert.x < landing.x) == 5);
     MLeader {
+        underline,
         leaders,
         landing,
         dogleg,
@@ -340,14 +342,26 @@ pub(crate) fn read(tags: &[Tag]) -> MLeader {
     }
 }
 
+fn facing_attachment(p: &Parsed, left: bool) -> i64 {
+    (if left { p.right_attach.or(p.left_attach) } else { p.left_attach.or(p.right_attach) }).unwrap_or(0)
+}
+
 /// The MText attachment point (1..=9) of the text: its column from the text side (171), its
 /// row from how the side facing the landing attaches (top line, middle or bottom line).
 fn attach_point(p: &Parsed, text_left_of_landing: bool) -> u8 {
     let col = p.side.unwrap_or(1).clamp(1, 3);
-    let side = if text_left_of_landing { p.right_attach.or(p.left_attach) } else { p.left_attach.or(p.right_attach) };
-    let row = match side.unwrap_or(0) {
-        2 | 9 => 1,
-        3..=5 => 2,
+    let side = facing_attachment(p, text_left_of_landing);
+    // TextAttachmentType 6..8 refer to the bottom of the first line,
+    // not the bottom of an entire multiline paragraph.
+    let single = !p.text.as_deref().is_some_and(|t| t.contains("\\P") || t.contains('\n'));
+    let row = match side {
+        // The location for underlined content is its top corner. The landing
+        // lies below the text and is not its baseline.
+        5 => 0,
+        1 | 3 if single => 1,
+        2 | 9 | 10 => 1,
+        3 | 4 => 2,
+        6..=8 if single => 2,
         _ => 0,
     };
     u8::try_from(row * 3 + col).unwrap_or(1)
@@ -486,6 +500,7 @@ pub(crate) fn entity_tags(d: &Drawing, m: &MLeader, r: &Refs<'_>) -> Vec<Tag> {
     // The text's row as its attachment to the landing (top of top line, middle of text,
     // bottom of bottom line) and its column as the text side and alignment.
     let vert = match attach {
+        _ if m.underline => 5,
         1..=3 => 0,
         4..=6 => 2,
         _ => 4,

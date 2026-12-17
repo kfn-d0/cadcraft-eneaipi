@@ -113,7 +113,7 @@ fn png(d: &Drawing, space: &Space, opts: &Value) -> Result<(Vec<u8>, usize)> {
         // A window or extents is placed like model space, whatever the space (as in PDF).
         pdf::placement(if window.is_some() || extents_area { &Space::Model } else { space }, &b, fit, &sheet, &o)
     } else {
-        (Vec2::ZERO, Vec2::ZERO)
+        (paper::layout_origin(d, space, &sheet, s), Vec2::ZERO)
     };
     // The world point at the image centre, mapped through the same paper origin as PDF.
     let center = from + (half - to) / s;
@@ -156,7 +156,7 @@ fn svg(d: &Drawing, space: &Space, opts: &Value) -> Result<(Vec<u8>, usize)> {
         let (from, to) = if placed {
             pdf::placement(if window.is_some() || extents_area { &Space::Model } else { space }, &b, fit, &sheet, &o)
         } else {
-            (Vec2::ZERO, Vec2::ZERO)
+            (paper::layout_origin(d, space, &sheet, s), Vec2::ZERO)
         };
         let (view, clip) = if s.is_finite() && s > 0.0 {
             let view = Bounds2::new(from - to / s, from + (sheet.size - to) / s);

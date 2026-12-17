@@ -572,6 +572,16 @@ fn dense_hatch_on_screen_is_one_solid_fill() {
 }
 
 #[test]
+fn dense_canvas_patterns_keep_visible_lines_without_changing_the_plot() {
+    let d = drawing_with(pattern_hatch("ANSI31", 0.01, (0.0, 0.0, 4.0, 4.0)));
+    let opts = Options { on_screen: true, ..screen(0.004, None) };
+    let list = build(&d, &Space::Model, &opts);
+    assert!((100..1000).contains(&list.prims.len()));
+    assert!(list.prims.iter().all(|p| p.kind == Kind::Polyline));
+    assert!(build(&d, &Space::Model, &Options::default()).prims.len() > 4000);
+}
+
+#[test]
 fn sparse_dots_keep_their_look_when_lines_are_close() {
     // Dot rows half a pixel apart but dots five pixels apart along them: not solid colour.
     let fam = |dashes: &[f64]| cadcraft_doc::library::PatternLine { angle: 0.0, origin: (0.0, 0.0), delta: (0.0, 0.5), dashes: dashes.to_vec() };

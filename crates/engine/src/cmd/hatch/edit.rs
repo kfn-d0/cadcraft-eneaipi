@@ -227,12 +227,15 @@ pub(crate) fn set_pattern(h: &mut Hatch, name: &str) -> bool {
     if name.is_empty() || !takes_pattern(h, name) {
         return false;
     }
+    // A DWG can embed its own definition under a standard name. Reapplying
+    // that name must not replace its spacing or dash lengths with our library's.
+    let same = h.pattern.eq_ignore_ascii_case(name);
     h.pattern = name.to_ascii_uppercase();
     h.solid = h.pattern == "SOLID";
     // A named pattern, SOLID included, replaces the gradient fill; the renderer draws the
     // gradient first when it is set.
     h.gradient = None;
-    if !h.solid {
+    if !h.solid && !same {
         // A library pattern is drawn from the library; a loaded .pat pattern brings its lines;
         // any other name is the hatch's own and keeps its definition.
         if cadcraft_doc::library::pattern(&h.pattern).is_some() {

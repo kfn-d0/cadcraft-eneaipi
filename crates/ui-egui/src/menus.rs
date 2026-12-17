@@ -519,10 +519,13 @@ fn run_ui_command_inner(app: &mut CadApp, id: &str, params: &Value) -> Option<Re
             let stem = std::path::Path::new(&title).file_stem().map(|s| s.to_string_lossy().to_string()).filter(|s| !s.is_empty());
             return app.pick_then(Pick::Save(format!("{}.pdf", stem.unwrap_or_else(|| "Drawing".into()))), |app, path| {
                 let r = app.session.execute("exportpdf", &json!({ "path": path })).map_err(|e| e.to_string());
-                app.session.echo(match &r {
-                    Ok(_) => format!("Plotted to {path}"),
-                    Err(e) => e.clone(),
-                });
+                match &r {
+                    Ok(_) => {
+                        app.session.echo(format!("Plotted to {path}"));
+                        crate::managers::review_pdf(app, &path);
+                    }
+                    Err(e) => app.session.echo(e.clone()),
+                }
                 r
             });
         }

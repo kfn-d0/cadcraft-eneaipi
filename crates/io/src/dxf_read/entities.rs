@@ -406,13 +406,30 @@ pub(super) fn acad_table(tags: &[Tag], table_cells_left: &mut usize) -> Table {
         let cell = body.get(i..end).unwrap_or(&[]);
         i = end;
         let c = T(cell);
-        let text: String = if cell.iter().any(|x| x.code == 1) {
+        let mut text: String = if cell.iter().any(|x| x.code == 1) {
             let mut text: String = cell.iter().filter(|x| x.code == 2 || x.code == 3).map(Tag::str).collect();
             text.push_str(&c.s(1).unwrap_or_default());
             text
         } else {
             cell.iter().filter(|x| x.code == 302 || x.code == 303).map(Tag::str).collect()
         };
+        // A numeric ACVALUE may have an empty text field. Prefer the formatted
+        // string, then its numeric payload. A 140 outside this block is a height.
+        if text.is_empty()
+            && let Some(start) = cell.iter().position(|x| x.code == 301 && x.str() == "CELL_VALUE")
+        {
+            let value = cell.iter().skip(start + 1).take_while(|x| x.code != 304);
+            text = value.clone().filter(|x| matches!(x.code, 302 | 303)).map(Tag::str).collect();
+            if text.is_empty() {
+                let payload = T(cell.get(start + 1..).and_then(|v| v.iter().position(|x| x.code == 304).and_then(|i| v.get(..i))).unwrap_or(&[]));
+                text = match payload.i(90) {
+                    Some(1) => payload.i(91).map(|v| v.to_string()),
+                    Some(2) => payload.f(140).or_else(|| payload.f(40)).filter(|v| v.is_finite()).map(|v| v.to_string()),
+                    _ => None,
+                }
+                .unwrap_or_default();
+            }
+        }
         let span = |code: i32| c.i(code).and_then(|v| u32::try_from(v).ok());
         // A merge starts at the cell whose span (rows 176, columns 175) is more than one cell.
         // Its own merged flag (173) varies by writer: CADCraft sets it, while AutoCAD-style
@@ -548,6 +565,9 @@ pub(super) fn entity_extras(kind: &str, tags: &[Tag], h: Handle, k: &mut EntityK
             }
             let ours = crate::dxf_ext::xdata(tags, crate::dxf_ext::APP).iter().any(|t| t.code == 1000 && t.str() == "TABLE");
             if !ours {
+                if let Some(block) = t.s(2) {
+                    rx.table_graphics.insert(h, block.to_ascii_uppercase());
+                }
                 rx.table_style_fix.push((h, t.s(342).map(|sh| sh.trim().to_ascii_uppercase()).unwrap_or_default()));
             }
         }

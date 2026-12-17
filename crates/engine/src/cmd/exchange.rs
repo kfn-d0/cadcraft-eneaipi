@@ -453,6 +453,7 @@ fn run_preview(s: &mut Session, p: &Value) -> Result<Value> {
         min_dash: 0.0,
         text: true,
         fill: true,
+        plot_style_table: cadcraft_doc::plot_style_table(d, &page.plot_style_table).map(std::sync::Arc::new),
         lineweights,
         transparency,
         ..Default::default()
@@ -467,7 +468,8 @@ fn run_preview(s: &mut Session, p: &Value) -> Result<Value> {
     } else if fit || space == Space::Model {
         (if b.is_empty() { Vec2::ZERO } else { b.center() }, plot_scale(&b, &sheet, fit, scale), sheet.printable.center())
     } else {
-        (Vec2::ZERO, plot_scale(&b, &sheet, fit, scale), Vec2::ZERO)
+        let k = plot_scale(&b, &sheet, fit, scale);
+        (paper::layout_origin(d, &space, &sheet, k), k, Vec2::ZERO)
     };
     let world = Bounds2::new((Vec2::ZERO - to) / k + from, (sheet.size - to) / k + from);
     if ![world.min.x, world.min.y, world.max.x, world.max.y].iter().all(|v| v.is_finite()) {

@@ -35,6 +35,7 @@ fn text_mleader() -> MLeader {
         }),
         style: "Callout".into(),
         arrow_size: 0.3,
+        underline: false,
         spline: false,
         block: None,
     }
@@ -52,6 +53,28 @@ fn insert(block: &str, at: Vec3) -> Insert {
         col_spacing: 0.0,
         row_spacing: 0.0,
         clip: None,
+    }
+}
+
+#[test]
+fn underlined_labels_keep_the_top_corner_on_either_side() {
+    for (dir, attach) in [(1.0, 1), (-1.0, 3)] {
+        let mut d = Drawing::new_metric();
+        let mut m = text_mleader();
+        m.underline = true;
+        let t = m.text.as_mut().unwrap();
+        t.contents = "HPR".into();
+        t.height = 150.0;
+        t.width = 0.0;
+        t.attach = attach;
+        t.insert = m.landing + Vec3::new(dir * 44.0, 180.0, 0.0);
+        d.add(&Space::Model, Common::default(), EntityKind::MLeader(m)).unwrap();
+        let (_, back) = roundtrip(&d);
+        let leader = mleaders(&back)[0];
+        assert!(leader.underline);
+        let label = leader.text.as_ref().unwrap();
+        assert_eq!(label.attach, attach);
+        assert_eq!(label.insert.y - leader.landing.y - label.height, 30.0);
     }
 }
 
@@ -130,6 +153,7 @@ fn spline_leader_with_block_content_and_attributes() {
         text: None,
         style: "Standard".into(),
         arrow_size: 0.18,
+        underline: false,
         spline: true,
         block: Some(ins),
     };
@@ -193,6 +217,16 @@ fn multileader_in_a_block_and_in_paper_space() {
 /// A DXF file with one entity record (`body`: group/value lines) in its ENTITIES section.
 fn dxf_with(body: &str) -> String {
     format!("0\nSECTION\n2\nENTITIES\n0\nMULTILEADER\n5\nA0\n100\nAcDbEntity\n8\n0\n100\nAcDbMLeader\n{body}0\nENDSEC\n0\nEOF\n")
+}
+
+#[test]
+fn single_line_leader_attaches_below_the_label() {
+    for mode in [6, 7, 8] {
+        let body = format!("300\nCONTEXT_DATA{{\n290\n1\n304\nABC\n12\n6\n22\n5\n32\n0\n171\n1\n174\n{mode}\n301\n}}\n172\n2\n");
+        let d = cadcraft_io::read_dxf(dxf_with(&body).as_bytes()).unwrap();
+        let label = mleaders(&d)[0].text.as_ref().unwrap();
+        assert_eq!(label.attach, 7, "bottom left for attachment {mode}");
+    }
 }
 
 #[test]

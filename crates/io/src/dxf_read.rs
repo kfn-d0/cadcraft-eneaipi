@@ -48,6 +48,9 @@ struct Rx {
     block_props: HashMap<String, (u8, bool)>,
     /// Upper-case names of anonymous `*T` blocks drawn by ACAD_TABLE entities.
     table_blocks: std::collections::HashSet<String>,
+    /// Foreign table handle to anonymous block and its unambiguous cached text heights.
+    table_graphics: HashMap<Handle, String>,
+    table_heights: HashMap<String, HashMap<String, f64>>,
     /// Upper-case block names used by INSERTs.
     inserted: std::collections::HashSet<String>,
     /// Tables whose style is known only by TABLESTYLE handle: (table, style handle).
@@ -377,6 +380,20 @@ pub fn entity_from_groups(kind: &str, tags: &[Tag]) -> Option<(Common, EntityKin
 #[cfg(test)]
 mod table_budget_tests {
     use super::*;
+    #[test]
+    fn foreign_legend_uses_cached_heights_only_for_matching_cells_without_overrides() {
+        let labels = "0\nMTEXT\n10\n1\n20\n-1\n40\n1.75\n1\nSWITCH\n0\nMTEXT\n10\n2\n20\n-1\n40\n1.4\n1\nNOTE\n";
+        let cells = "171\n1\n1\nSWITCH\n171\n1\n1\nNOTE\n171\n1\n1\nSWITCH\n140\n2.5\n171\n1\n1\nNEW\n";
+        let dxf = format!(
+            "0\nSECTION\n2\nBLOCKS\n0\nBLOCK\n2\n*T1\n10\n0\n20\n0\n{labels}0\nENDBLK\n0\nENDSEC\n\
+            0\nSECTION\n2\nENTITIES\n0\nACAD_TABLE\n2\n*T1\n100\nAcDbTable\n91\n1\n92\n4\n{cells}0\nENDSEC\n0\nEOF\n"
+        );
+        let d = read(dxf.as_bytes()).unwrap();
+        let EntityKind::Table(t) = &d.model.iter().next().unwrap().kind else { panic!("expected table") };
+        let heights: Vec<_> = t.cells.iter().flatten().map(|cell| cell.text_height).collect();
+        assert_eq!(heights, [Some(1.75), Some(1.4), Some(2.5), None]);
+    }
+
     /// Build synthetic table tags with a requested row and column count for allocation-budget checks.
     fn table_tags(rows: i64, cols: i64) -> Vec<Tag> {
         vec![Tag::s(100, "AcDbTable"), Tag::i(91, rows), Tag::i(92, cols), Tag::i(171, 1), Tag::s(1, "cell")]

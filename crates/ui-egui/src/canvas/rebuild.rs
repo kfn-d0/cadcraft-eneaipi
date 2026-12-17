@@ -113,7 +113,7 @@ fn run(req: Request) -> Option<Built> {
             let t1 = crate::now_ms();
             let origin = crate::gpu::choose_origin(&list.bounds, m.view_center, m.view_height);
             let bg = if list.sheet.is_some() { m.paper_bg } else { m.model_bg };
-            let mut data = crate::gpu::build_mesh(&list, origin, bg, m.lwdisplay);
+            let mut data = crate::gpu::drawing_mesh(&list, origin, bg, m.lwdisplay);
             if req.opts.cancelled() {
                 return None;
             }
@@ -204,7 +204,12 @@ mod tests {
         assert_eq!(built.list.verts, sync.verts);
         let Some(mesh) = built.mesh else { panic!("no mesh") };
         assert_eq!(mesh.bg, Rgb(0, 0, 0));
-        assert!(mesh.data.line_vertices() >= 2);
+        let origin = crate::gpu::choose_origin(&sync.bounds, Vec2::ZERO, 20.0);
+        let expected = crate::gpu::drawing_mesh(&sync, origin, mesh.bg, false);
+        assert_eq!(mesh.origin, origin);
+        assert_eq!(mesh.data.line_vertices(), 0);
+        assert_eq!(mesh.data.quad_instances(), 1, "one antialiased line");
+        assert_eq!(mesh.data.quads, expected.quads);
     }
 
     #[test]

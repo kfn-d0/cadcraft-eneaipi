@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use cadcraft_color::Color;
 use cadcraft_doc::{CellBorder, CellStyle, Drawing, Lineweight, Table, TableStyle};
-use cadcraft_geom::Vec2;
+use cadcraft_geom::{Bounds2, Vec2};
 
 use crate::{Builder, Ctx, Ink, ink};
 
@@ -38,6 +38,8 @@ pub struct TableText {
     /// MTEXT attachment (1 top left … 9 bottom right).
     pub attach: u8,
     pub height: f64,
+    /// Available text area after margins, including merged cells.
+    pub inner: Vec2,
     pub color: Color,
     pub style: String,
     pub text: String,
@@ -206,6 +208,7 @@ pub fn table_cell_text(d: &Drawing, t: &Table, row: usize, col: usize) -> Option
             row,
             col,
             at: part.origin + Vec2::new(x, -y),
+            inner: Vec2::new((cw - 2.0 * cs.margin_h).max(0.0), (rh - 2.0 * cs.margin_v).max(0.0)),
             attach,
             height: cell.and_then(|c| c.text_height).filter(|h| h.is_finite() && *h > 0.0).map_or(cs.text_height, |h| h * k),
             color: cs.text_color,
@@ -423,6 +426,7 @@ fn layout(d: &Drawing, t: &Table) -> TableGeom {
             row: a.row,
             col: a.col,
             at: p(x, y),
+            inner: Vec2::new((x1 - x0 - 2.0 * cs.margin_h).max(0.0), (y1 - y0 - 2.0 * cs.margin_v).max(0.0)),
             attach,
             height: cell.text_height.filter(|h| h.is_finite() && *h > 0.0).map_or(cs.text_height, |h| h * k),
             color: cs.text_color,
@@ -473,17 +477,64 @@ pub(crate) fn draw(b: &mut Builder, ctx: &Ctx, t: &Table, rgb: Ink, lw: f32) {
             oblique: ts.oblique,
             ..cadcraft_fonts::MTextParams::new(tx.at, tx.height)
         };
-        let layout = cadcraft_fonts::layout_mtext_with(&tx.text, &mp);
-        for piece in &layout.pieces {
+        for piece in &cell_pieces(&tx.text, mp, tx.inner) {
             b.shaped(ctx, style_ink(tx.color, rgb), lw, &piece.shaped);
         }
     }
+}
+
+/// Wrap only when the row can accommodate the extra baselines. A one-line
+/// legend keeps the specified cap height even when the fallback font is wider.
+/// Measure outlines too: an unbreakable word can exceed the MTEXT reference box.
+fn cell_pieces(text: &str, mut mp: cadcraft_fonts::MTextParams, inner: Vec2) -> Vec<cadcraft_fonts::MTextPiece> {
+    let mut layout = cadcraft_fonts::layout_mtext_with(text, &mp);
+    if inner.x <= 0.0 || inner.y <= 0.0 || layout.bounds.is_empty() {
+        return layout.pieces;
+    }
+    if layout.bounds.width() > inner.x && inner.y >= 2.0 * mp.height {
+        mp.width = inner.x;
+        let wrapped = cadcraft_fonts::layout_mtext_with(text, &mp);
+        if wrapped.bounds.height() <= inner.y {
+            layout = wrapped;
+        }
+    }
+    let ink = Bounds2::from_points(layout.strokes.iter().flatten().copied());
+    let bounds = layout.bounds.union(&ink);
+    let fit = |lo: f64, hi: f64, size: f64, at: f64, align: u8| {
+        let scale = if hi - lo > size { size / (hi - lo) } else { 1.0 };
+        let min = at - f64::from(align) * size * 0.5;
+        let start = (at + (lo - at) * scale).max(min).min((min + size - (hi - lo) * scale).max(min));
+        (scale, start)
+    };
+    let anchor = mp.attach.clamp(1, 9) - 1;
+    let (sx, x) = fit(bounds.min.x, bounds.max.x, inner.x, mp.insert.x, anchor % 3);
+    let (sy, y) = fit(bounds.min.y, bounds.max.y, inner.y, mp.insert.y, 2 - anchor / 3);
+    for piece in &mut layout.pieces {
+        piece.shaped.map(|q| Vec2::new(x + (q.x - bounds.min.x) * sx, y + (q.y - bounds.min.y) * sy));
+    }
+    layout.pieces
 }
 
 #[cfg(test)]
 mod budget_tests {
     use super::*;
     use cadcraft_doc::TableCell;
+
+    #[test]
+    fn narrow_legend_preserves_cap_height_and_contains_unbreakable_words() {
+        let measure = |text: &str, width: f64| {
+            let mp = cadcraft_fonts::MTextParams { attach: 5, ..cadcraft_fonts::MTextParams::new(Vec2::ZERO, 1.75) };
+            let pieces = cell_pieces(text, mp, Vec2::new(width, 3.0));
+            Bounds2::from_points(pieces.iter().flat_map(|p| p.shaped.strokes.iter().flatten().copied()))
+        };
+        for text in ["DISJUNTOR", "TRANSFORMADOR DE CORRENTE", "DESMONTAGEM/DEMOLIÇÃO"] {
+            let wide = measure(text, 57.0);
+            let narrow = measure(text, 12.0);
+            assert!(wide.height() > 1.0);
+            assert!((wide.height() - narrow.height()).abs() < 1e-8);
+            assert!(narrow.min.x >= -6.000001 && narrow.max.x <= 6.000001);
+        }
+    }
 
     /// Excessive overlapping merges draw only the table outline after coverage work is exhausted.
     #[test]

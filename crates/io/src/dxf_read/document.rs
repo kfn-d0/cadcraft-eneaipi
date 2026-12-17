@@ -316,7 +316,26 @@ pub(super) fn place_blocks(d: &mut Drawing, blocks: Vec<BlockDef>, rx: &mut Rx, 
             let own: Vec<&Entity> = ents.iter().map(|(_, _, e)| e).collect();
             crate::dxf_ext::is_standard_arrow(&name) && !rx.inserted.contains(&up) && crate::dxf_write::is_generated_arrow(&name, &own)
         };
-        if rx.table_blocks.contains(&up) || generated_arrow() {
+        if rx.table_blocks.contains(&up) {
+            // Some DWG writers only record cell heights in the anonymous block.
+            // Ignore stale labels and conflicting heights instead of relying on entity order.
+            let heights = rx.table_heights.entry(up).or_default();
+            for (_, _, e) in ents {
+                let (label, height) = match e.kind {
+                    EntityKind::MText(t) => (t.contents, t.height),
+                    EntityKind::Text(t) => (t.value, t.height),
+                    _ => continue,
+                };
+                if height.is_finite() && height > 0.0 && height < 1e9 && !label.is_empty() {
+                    let stored = heights.entry(label).or_insert(height);
+                    if *stored != height {
+                        *stored = 0.0;
+                    }
+                }
+            }
+            continue;
+        }
+        if generated_arrow() {
             continue;
         }
         let mut b = Block::new(&name);

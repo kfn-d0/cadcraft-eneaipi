@@ -118,7 +118,14 @@ Reading fixes hostile values:
 - A named table gets unique style names (at most 1024), with `Normal` first.
 - Files over 4 MB are refused.
 
-Binary `.ctb`/`.stb` files are not read. We haven't found a public specification of that format.
+On desktop, choose **Import CTB...** in the Plot Style Manager, then **Use for this layout**.
+This enables Display plot styles. A drawing can refer to a table by name without including it.
+The manager warns when the current layout references a missing table.
+
+Compressed CTB import supports RGB overrides, grayscale, screening and indexed lineweights.
+Other pen properties and binary STB files are unsupported. Saving still writes CADCraft JSON.
+Import was developed using synthetic colour tables generated through the
+[ezdxf plot style API](https://ezdxf.readthedocs.io/en/stable/addons/acadctb.html).
 
 ## In DXF files
 

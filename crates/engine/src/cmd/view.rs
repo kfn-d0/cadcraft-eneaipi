@@ -324,18 +324,17 @@ fn run_layout_set(s: &mut Session, p: &Value) -> Result<Value> {
         s.cancel();
     }
     s.pending_window = None;
+    let aspect = s.viewport_px.1 / s.viewport_px.0.max(1.0);
     let st = s.state_mut()?;
     st.space = space.clone();
     st.mspace = None;
     st.selection.clear();
     if let Space::Paper(n) = &space
         && !st.views.iter().any(|(sp, _)| sp == &space)
+        && let Some(sheet) = cadcraft_render::sheet(&st.doc, n)
     {
-        // Default paper view: the sheet.
-        let page = st.doc.layout(n).map(|l| l.page.clone()).unwrap_or_default();
-        let (w, h) = if page.landscape { (page.height_mm, page.width_mm) } else { (page.width_mm, page.height_mm) };
-        let unit = if st.doc.header.i64("MEASUREMENT", 0) == 1 { 1.0 } else { 1.0 / 25.4 };
-        st.set_view_quiet(View { center: Vec2::new(w * unit / 2.0, h * unit / 2.0), height: h * unit * 1.15, twist: 0.0 });
+        let (bounds, _) = cadcraft_render::paper::layout_bounds(&st.doc, &st.space, &sheet);
+        st.set_view_quiet(View::fit_sheet(bounds, aspect));
     }
     s.touch();
     ok()

@@ -144,6 +144,57 @@ fn h(hex: &str) -> Handle {
 }
 
 #[test]
+fn editing_a_solid_does_not_replace_other_patterns() {
+    let mut s = Session::new();
+    let mut ids = Vec::new();
+    for (i, pattern) in ["SOLID", "ANSI31", "DASH", "CROSS"].into_iter().enumerate() {
+        let x = i as f64 * 20.0;
+        rect(&mut s, [x, 0.0], [x + 10.0, 10.0]);
+        ids.push(handle(&s.execute("hatch", &json!({"points":[[x+5.0,5]], "pattern":pattern})).unwrap()));
+    }
+    let others = |s: &Session| ids.iter().skip(1).map(|h| hatch(s, h)).collect::<Vec<_>>();
+    let before = others(&s);
+    s.execute("hatchedit", &json!({"handles":[ids[0]],"pattern":"ANSI31","scale":0.3})).unwrap();
+    assert!(!hatch(&s, &ids[0]).solid);
+    assert_eq!(others(&s), before);
+    s.execute("hatchedit", &json!({"handles":[ids[0]],"pattern":"SOLID"})).unwrap();
+    assert!(hatch(&s, &ids[0]).solid);
+    assert_eq!(others(&s), before);
+}
+
+#[test]
+fn solid_hatch_corner_resizes_about_the_opposite_corner() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    let h = handle(&s.execute("hatch", &json!({"points":[[5,5]], "pattern":"SOLID"})).unwrap());
+    let kind = EntityKind::Hatch(hatch(&s, &h));
+    for size in [5.0, 20.0] {
+        let corner = Vec2::new(size, size);
+        let resized = cadcraft_engine::grips::stretch_grip(&kind, 3, corner).expect("resized");
+        assert!(resized.grips()[1].near(Vec2::ZERO, 1e-8));
+        assert!(resized.grips()[3].near(corner, 1e-8));
+    }
+}
+
+#[test]
+fn hatchpick_previews_the_dialog_fill_without_changing_defaults() {
+    let mut s = Session::new();
+    rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
+    for pattern in ["SOLID", "ANSI31"] {
+        s.start("hatchpick").unwrap();
+        s.hatch_pick_fill = Some(json!({"pattern": pattern, "scale": 2.5}));
+        s.input(Input::Keyword("Points".into())).unwrap();
+        s.input(Input::Point(Vec2::new(5.0, 5.0))).unwrap();
+        let preview = s.preview(Vec2::ZERO);
+        let EntityKind::Hatch(h) = &preview[0].kind else { panic!("expected hatch") };
+        assert_eq!(h.solid, pattern == "SOLID");
+        assert_eq!(h.scale, 2.5);
+        s.cancel();
+        assert!(s.hatch_pick_fill.is_none());
+    }
+}
+
+#[test]
 fn hatchpick_keeps_points_inside_boundaries_and_changes_nothing() {
     let mut s = Session::new();
     rect(&mut s, [0.0, 0.0], [10.0, 10.0]);

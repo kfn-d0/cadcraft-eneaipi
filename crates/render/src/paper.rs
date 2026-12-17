@@ -190,6 +190,30 @@ impl Sheet {
     }
 }
 
+/// Paper origin in drawing coordinates. Trust layout limits only when they
+/// actually describe the sheet (some writers leave the default 12 by 9).
+pub fn layout_origin(d: &Drawing, space: &cadcraft_doc::Space, sheet: &Sheet, scale: f64) -> Vec2 {
+    let Some(l) = space.layout().and_then(|name| d.layout(name)) else { return Vec2::ZERO };
+    let size = sheet.size / scale;
+    if let Some((lo, hi)) = l.limits
+        && lo.is_finite()
+        && hi.is_finite()
+        && (hi - lo - size).len() <= 0.001 * size.len()
+    {
+        return lo;
+    }
+    l.page.image_origin.filter(|o| o.is_finite()).map_or(Vec2::ZERO, |o| -o / scale)
+}
+
+/// The sheet and printable rectangle as seen in the layout's drawing units.
+pub fn layout_bounds(d: &Drawing, space: &cadcraft_doc::Space, sheet: &Sheet) -> (Bounds2, Bounds2) {
+    let scale = space.layout().and_then(|n| d.layout(n)).and_then(|l| saved_plot(&l.page).scale).unwrap_or(1.0);
+    let scale = if (1e-6..=1e6).contains(&scale) { scale } else { 1.0 };
+    let at = layout_origin(d, space, sheet, scale);
+    let area = sheet.printable;
+    (Bounds2::new(at, at + sheet.size / scale), Bounds2::new(at + area.min / scale, at + area.max / scale))
+}
+
 /// The sheet of a named layout (`None` if there is no such layout).
 pub fn sheet(d: &Drawing, layout: &str) -> Option<Sheet> {
     let l = d.layouts.iter().find(|l| l.name == layout).or_else(|| d.layout(layout))?;

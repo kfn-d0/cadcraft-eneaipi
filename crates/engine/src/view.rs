@@ -20,6 +20,11 @@ impl Default for View {
 }
 
 impl View {
+    /// Fit both dimensions using the same rotated paper units as the renderer.
+    pub(crate) fn fit_sheet(bounds: Bounds2, height_over_width: f64) -> Self {
+        Self { center: bounds.center(), height: bounds.height().max(bounds.width() * height_over_width) * 1.15, twist: 0.0 }
+    }
+
     /// Box `b` (world) as a view turned by `twist` shows it: the world centre of the box it
     /// makes on screen, and that box's width and height (`b`'s own when there is no twist).
     pub fn twisted_box(b: Bounds2, twist: f64) -> (Vec2, f64, f64) {

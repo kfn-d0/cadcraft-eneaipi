@@ -1,14 +1,16 @@
 //! TABLE: create tables and edit cells, rows, columns and merges; cell styles, formulas
-//! (`formula`), TABLEDIT and TABLEEXPORT (`cells`).
+//! (`formula`), TABLEDIT and TABLEEXPORT (`cells`), and the cells' text height (`text_height`).
 
 mod breaks;
 mod cells;
 pub(crate) mod formula;
 mod paste;
+mod text_height;
 
 pub use cells::cell_under;
 pub(crate) use cells::{recalc, tablestyle_cell_style};
 pub use paste::{MAX_PASTE_CELLS, is_tsv_table, parse_tsv};
+pub(crate) use text_height::{drawn_heights, set_text_height};
 
 use cadcraft_doc::{EntityKind, Handle, Table, TableCell};
 use cadcraft_geom::Vec2;
@@ -38,6 +40,10 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("table.deletecol", "Delete Column", run_delete_col).params("{handle, col}"),
         CommandSpec::new("table.merge", "Merge Cells", run_merge).params("{handle, row, col, rows, cols}"),
         CommandSpec::new("table.unmerge", "Unmerge Cells", run_unmerge).params("{handle, row, col}"),
+        CommandSpec::new("table.textheight", "Table Text Height", text_height::run_textheight).params(
+            "{handle? (default: the selected table), height (as drawn) | reset: true (back to the cell style's), \
+             row? (default: every row), col? (default: every column), rows? (from row; default 1), cols? (from col; default 1)} → {handle, cells}",
+        ),
         CommandSpec::new("pastetable", "Paste Table", paste::run_pastetable)
             .params("{tsv: string, at?: [x,y], text_height?: number} → {handle, rows, cols}"),
     ]

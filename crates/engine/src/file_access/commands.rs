@@ -464,6 +464,7 @@ pub const NO_FILES: &[&str] = &[
     "table.deletecol",
     "table.merge",
     "table.unmerge",
+    "table.textheight",
     "tablestyle.cellstyle",
     "table.cellstyle",
     "table.formula",

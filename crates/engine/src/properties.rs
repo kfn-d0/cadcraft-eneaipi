@@ -3,14 +3,14 @@
 //! value reads in the drawing's units, and whether it can be edited. `properties.describe`
 //! returns the same description, so the palette, Quick Properties and agents read one list.
 //!
-//! Text, MText and Dimension have their own groups; other objects have the General group only
+//! Text, MText, Dimension and Table have their own groups; other objects have the General group only
 //! (the palette draws their rows itself). Dimension rows are the dimension style variables,
 //! valued as the dimension draws them (its style with its overrides); setting one stores a
 //! per-dimension override, as AutoCAD's Properties palette does (DIMOVERRIDE).
 
 use std::collections::HashSet;
 
-use cadcraft_doc::{DimKind, DimStyle, Dimension, Drawing, Entity, EntityKind, HAlign, Handle, Lineweight, MText, Text, Transparency, VAlign};
+use cadcraft_doc::{DimKind, DimStyle, Dimension, Drawing, Entity, EntityKind, HAlign, Handle, Lineweight, MText, Table, Text, Transparency, VAlign};
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -174,6 +174,7 @@ pub fn describe(d: &Drawing, handles: &[Handle], filter: Option<&str>) -> Descri
         let texts: Vec<&Text> = ents.iter().filter_map(|e| if let EntityKind::Text(t) = &e.kind { Some(t) } else { None }).collect();
         let mtexts: Vec<&MText> = ents.iter().filter_map(|e| if let EntityKind::MText(t) = &e.kind { Some(t) } else { None }).collect();
         let dims: Vec<&Dimension> = ents.iter().filter_map(|e| if let EntityKind::Dimension(t) = &e.kind { Some(t) } else { None }).collect();
+        let tables: Vec<&Table> = ents.iter().filter_map(|e| if let EntityKind::Table(t) = &e.kind { Some(t) } else { None }).collect();
         // Type groups only when every described object is of that type (AutoCAD shows the
         // common properties of a mixed selection).
         if texts.len() == ents.len() {
@@ -182,6 +183,8 @@ pub fn describe(d: &Drawing, handles: &[Handle], filter: Option<&str>) -> Descri
             groups.extend(mtext_groups(&c, &ents, &mtexts));
         } else if dims.len() == ents.len() {
             groups.extend(dimension_groups(&c, &ents, &dims));
+        } else if tables.len() == ents.len() {
+            groups.extend(table_groups(&c, &tables));
         }
     }
     Description { types, filter, count: ents.len(), groups }
@@ -402,6 +405,18 @@ fn mtext_groups(c: &Ctx, ents: &[&Entity], mts: &[&MText]) -> Vec<Group> {
         c.row("positionZ", "Position Z", Kind::Distance, mts.iter().map(|t| json!(t.insert.z))),
     ];
     vec![Group { name: "Text", rows: text }, Group { name: "Geometry", rows: geometry }]
+}
+
+/// Tables: the text height their cells are drawn with (setting it gives every cell that height,
+/// as a table read from a file gives each cell its own), and their size.
+fn table_groups(c: &Ctx, tables: &[&Table]) -> Vec<Group> {
+    let heights = tables.iter().flat_map(|t| crate::cmd::table::drawn_heights(&cadcraft_render::table_style_of(c.d, t), t)).map(|h| json!(h));
+    let rows = vec![
+        c.row("textHeight", "Text height", Kind::Distance, heights).quick(),
+        c.row("tableRows", "Rows", Kind::Text, tables.iter().map(|t| json!(t.row_heights.len()))).read_only(),
+        c.row("tableColumns", "Columns", Kind::Text, tables.iter().map(|t| json!(t.col_widths.len()))).read_only(),
+    ];
+    vec![Group { name: "Table", rows }]
 }
 
 /// How a dimension style variable is entered.

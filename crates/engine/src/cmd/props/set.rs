@@ -120,6 +120,8 @@ struct Prepared {
     /// The DIMPOST and DIMAPOST templates of each dimension style (by lowercase name), when a
     /// prefix or suffix is edited: a dimension's are worked out after its other edits.
     posts: Option<HashMap<String, (String, String)>>,
+    /// Tables, when their text height is set: the table style each is drawn with.
+    table_styles: HashMap<Handle, cadcraft_doc::TableStyle>,
 }
 
 impl Prepared {
@@ -128,7 +130,8 @@ impl Prepared {
         let two_points = str_param(p, "justify").and_then(crate::cmd::draw::justify).is_some_and(|(h, _)| matches!(h, HAlign::Aligned | HAlign::Fit));
         let moves_text = p.get("textPositionX").is_some() || p.get("textPositionY").is_some();
         let posts = ["prefix", "suffix", "altPrefix", "altSuffix"].iter().any(|k| p.get(*k).is_some());
-        if !(two_points || moves_text || posts) {
+        let table_text = p.get("textHeight").is_some();
+        if !(two_points || moves_text || posts || table_text) {
             return out;
         }
         for h in hs {
@@ -150,6 +153,9 @@ impl Prepared {
                 }
                 EntityKind::Dimension(dm) if moves_text => {
                     out.text_pos.insert(*h, cadcraft_render::dimension_in(d, dm).text_pos);
+                }
+                EntityKind::Table(t) if table_text => {
+                    out.table_styles.insert(*h, cadcraft_render::table_style_of(d, t));
                 }
                 _ => {}
             }
@@ -371,6 +377,7 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
                 EntityKind::Insert(i) => insert(i, &c, &mut used),
                 EntityKind::Dimension(dm) => dimension(dm, &c, h, &mut used),
                 EntityKind::Hatch(ha) => hatch(ha, &c, &mut used),
+                EntityKind::Table(t) => table(t, &c, h, &mut used),
                 _ => {}
             }
         })?;
@@ -380,6 +387,15 @@ pub(super) fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
         .map(|o| o.keys().map(String::as_str).filter(|k| !matches!(*k, "handles" | "handle") && !used.contains(k)).collect())
         .unwrap_or_default();
     Ok(left_out.result(hs.len(), &ignored))
+}
+
+/// A table's text height: every cell's, as the Properties palette's Text height row sets it
+/// (`table.textheight` does one cell or a range).
+fn table(t: &mut cadcraft_doc::Table, c: &Call<'_>, h: Handle, used: &mut Used<'_>) {
+    let (Some(x), Some(st)) = (c.num("textHeight").filter(|x| *x > 0.0), c.prep.table_styles.get(&h)) else { return };
+    let (rows, cols) = (t.cells.len(), t.col_widths.len());
+    crate::cmd::table::set_text_height(t, st, Some(x), 0..rows, 0..cols);
+    used.insert("textHeight");
 }
 
 /// A multileader's text: its contents (#1081) and height.

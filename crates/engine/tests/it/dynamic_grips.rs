@@ -52,6 +52,21 @@ fn width(s: &mut Session, h: Handle) -> String {
 }
 
 #[test]
+fn dynamic_stretch_moves_only_the_chosen_reference_and_preserves_its_parameters() {
+    let (mut s, h) = session();
+    let other = s.execute("insert", &json!({"name":"Door","at":[0,0]})).unwrap();
+    let second = Handle::parse_hex(other["handle"].as_str().unwrap()).unwrap();
+    let mut args = json!({"blockHandle":h.hex(),"node":2,"part":"end","distance":-6});
+    s.execute("stretch", &args).unwrap();
+    assert_eq!(width(&mut s, h), "30.0000");
+    assert_eq!(width(&mut s, second), "36.0000");
+    args["node"] = json!(1);
+    assert!(s.execute("stretch", &args).is_err());
+    s.undo().unwrap();
+    assert_eq!(width(&mut s, h), "36.0000");
+}
+
+#[test]
 fn grips_are_listed_and_dragged_in_one_undo_step() {
     let (mut s, h) = session();
     let g = s.execute("blocks.reference.grips", &json!({ "handle": h.hex() })).unwrap();

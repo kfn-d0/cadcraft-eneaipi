@@ -1315,7 +1315,9 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
                 num(ui, "Scale X", "scaleX", real(i.scale.x), &mut set, &mut bad, ids);
                 num(ui, "Scale Y", "scaleY", real(i.scale.y), &mut set, &mut bad, ids);
                 num(ui, "Uniform scale", "scale", uniform_scale(i).map(real).unwrap_or_default(), &mut set, &mut bad, ids);
-                if custom.is_none() {
+                if custom.is_some() {
+                    extra = ui.push_id((drawing_id, e.handle), |ui| dynamic_stretch_controls(ui, d, e.handle)).inner;
+                } else {
                     extra = ui.push_id(drawing_id, |ui| local_stretch_controls(ui, e.handle)).inner;
                 }
                 if let Some((_, props)) = custom.filter(|(_, p)| !p.is_empty()) {
@@ -1631,6 +1633,31 @@ fn apply_geometry_edits(app: &mut CadApp, extra: Option<(&str, Value)>, set: Opt
     {
         app.session.echo(crate::tf!("{property}: that value can't be used here.", property = crate::i18n::t(e.label)));
     }
+}
+
+fn dynamic_stretch_controls(ui: &mut egui::Ui, d: &cadcraft_doc::Drawing, h: cadcraft_doc::Handle) -> Option<(&'static str, Value)> {
+    use cadcraft_doc::dynblock::{self, GripPart, GripShape};
+    let grips = dynblock::grips(d, h);
+    let mut action = None;
+    for g in grips.iter().filter(|g| matches!(g.shape, GripShape::Linear)) {
+        let side = if matches!(g.part, GripPart::Base) { crate::tl!("Base") } else { crate::tl!("End") };
+        let id = ui.scope_id().with((g.node, g.part.name()));
+        ui.push_id(id, |ui| {
+            ui.collapsing(format!("{} · {} ({side})", crate::tl!("Stretch one end"), g.property), |ui| {
+                ui.label(crate::tl!("Signed offset along the grip in drawing units. Block constraints apply."));
+                let mut distance = ui.data_mut(|data| data.get_temp::<f64>(id)).unwrap_or(0.);
+                ui.horizontal(|ui| {
+                    let l = ui.label(crate::tl!("Distance"));
+                    ui.add(egui::DragValue::new(&mut distance).speed(0.1)).labelled_by(l.id);
+                });
+                ui.data_mut(|data| data.insert_temp(id, distance));
+                if ui.add_enabled(distance != 0., egui::Button::new(crate::tl!("Stretch this reference"))).clicked() {
+                    action = Some(("stretch", json!({"blockHandle":h.hex(),"node":g.node,"part":g.part.name(),"distance":distance})));
+                }
+            })
+        });
+    }
+    action
 }
 
 fn local_stretch_controls(ui: &mut egui::Ui, h: cadcraft_doc::Handle) -> Option<(&'static str, Value)> {

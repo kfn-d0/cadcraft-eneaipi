@@ -145,9 +145,32 @@ fn stretch_entity(e: &mut Entity, wins: &[StretchArea], d: Vec2) {
 }
 
 /// Local one-sided stretch makes a private definition, leaving other references intact.
+fn stretch_dynamic(s: &mut Session, h: Handle, p: &Value) -> Result<Value> {
+    use cadcraft_doc::dynblock::{self, GripShape};
+    let d = s.doc()?;
+    if crate::cmd::curves::is_locked(s, h) || d.space_of(h) != Some(s.space()) {
+        return Err(bad("stretch", "Select an editable reference in this space."));
+    }
+    let distance =
+        p["distance"].as_f64().filter(|v| v.is_finite() && v.abs() <= 1e12).ok_or_else(|| bad("stretch", "Expected a finite distance."))?;
+    let grip = dynblock::grips(d, h)
+        .into_iter()
+        .find(|g| matches!(g.shape, GripShape::Linear) && Some(i64::from(g.node)) == p["node"].as_i64() && Some(g.part.name()) == p["part"].as_str())
+        .ok_or_else(|| bad("stretch", "Choose a visible linear grip."))?;
+    let to = grip.at + grip.dir * distance;
+    let mut next = d.clone();
+    dynblock::drag_grip(&mut next, h, grip.node, grip.part, to).map_err(|e| bad("stretch", e))?;
+    let props = dynblock::custom_properties(&next, h).map(|(_, v)| v);
+    *s.doc_mut()? = next;
+    Ok(json!({"properties":props,"parameter":grip.property}))
+}
+
 fn stretch_reference(s: &mut Session, p: &Value) -> Result<Value> {
     let invalid = |m: &str| bad("stretch", m);
     let h = p["blockHandle"].as_str().and_then(Handle::parse_hex).ok_or_else(|| invalid("Expected a block handle."))?;
+    if p.get("node").is_some() {
+        return stretch_dynamic(s, h, p);
+    }
     let axis = match p["axis"].as_str() {
         Some("X") => false,
         Some("Y") => true,

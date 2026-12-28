@@ -180,8 +180,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         // An existing MTEXT (TEXTEDIT) starts with its contents and their formats.
         let mut fmt = if mt.contents.is_empty() { Formatted::default() } else { Formatted::from_contents_with_height(&mt.contents, Some(mt.height)) };
         if let Some(f) = app.session.doc().ok().and_then(|d| d.text_style(&mt.style).map(|s| s.font.clone())) {
-            // A family name, not a font file (`txt.shx`, `arial.ttf`).
-            if !f.is_empty() && !f.contains('.') {
+            // Keep the SHX name visible when editing a drawing style.
+            if !f.is_empty() && (!f.contains('.') || f.to_ascii_lowercase().ends_with(".shx")) {
                 fmt.base_font = f;
             }
         }
@@ -225,7 +225,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             ruler(ui, &mut st, px, width, base_h);
             st.top = ui.cursor().top() - y0;
             egui::ScrollArea::vertical().id_salt("paragraphs").max_height((rect.height() * 0.32).max(96.0)).show(ui, |ui| {
-                text_box(ui, &mut st, base_h, px, width, &t);
+                text_box(ui, &mut st, base_h, px, width, &t, app.session.doc().ok().and_then(|d| d.text_style(&mt.style)));
             });
             if !table {
                 egui::CollapsingHeader::new(crate::tl!("Drawing preview")).default_open(rect.height() > 500.0).show(ui, |ui| {
@@ -632,8 +632,113 @@ fn ruler(ui: &mut egui::Ui, st: &mut State, px: f32, width: f32, base_h: f64) {
     bg.on_hover_text(crate::tl!("Click the ruler to add a tab stop, right-click to remove one"));
 }
 
+type EditorStroke = (char, Arc<cadcraft_fonts::Shaped>, Color32, f32);
+
+/// Invisible advances keep native selection, IME, wrapping and cursor handling.
+/// Draw each visible CAD glyph at the resulting editor position, including scroll.
+#[derive(Default)]
+pub(crate) struct StrokeLayer(Vec<Option<EditorStroke>>);
+
+impl StrokeLayer {
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+    pub(crate) fn append(
+        &mut self,
+        ui: &egui::Ui,
+        job: &mut LayoutJob,
+        run: &str,
+        style: Option<&cadcraft_doc::TextStyle>,
+        family: &str,
+        format: TextFormat,
+    ) {
+        let name = style.map_or(family, |s| s.font.as_str());
+        let font = if name.is_empty() || name.eq_ignore_ascii_case(cadcraft_fonts::BUILTIN_FONT) || name.to_ascii_lowercase().ends_with(".shx") {
+            style.map_or_else(|| cadcraft_fonts::TextFont::resolve(name), |s| cadcraft_fonts::TextFont::resolve_style(name, &s.big_font, s.vertical))
+        } else {
+            self.0.extend(std::iter::repeat_n(None, run.chars().count()));
+            job.append(run, 0., format);
+            return;
+        };
+        let size = format.font_id.size;
+        let height = size * 0.78;
+        let cell = ui.fonts_mut(|f| f.glyph_width(&FontId::monospace(size), 'M')).max(1.);
+        let mut cache = std::collections::HashMap::new();
+        for c in run.chars() {
+            let mut buf = [0; 4];
+            let text = c.encode_utf8(&mut buf);
+            let shape = cache.entry(c).or_insert_with(|| {
+                Arc::new(cadcraft_fonts::shape_line(
+                    &font,
+                    text,
+                    f64::from(height),
+                    style.map_or(1., |s| s.width_factor),
+                    style.map_or(0., |s| s.oblique),
+                ))
+            });
+            if c.is_control() || !shape.glyphs.is_empty() || (shape.strokes.is_empty() && c != ' ') || !shape.width.is_finite() || shape.width <= 0. {
+                job.append(text, 0., format.clone());
+                self.0.push(None);
+                continue;
+            }
+            let mut spacer = format.clone();
+            spacer.color = Color32::TRANSPARENT;
+            // A standalone built-in glyph omits the gap after the last letter.
+            // Use the in-run advance for the caret and the following character.
+            let advance = if matches!(font, cadcraft_fonts::TextFont::Stroke) {
+                cadcraft_fonts::char_advance(c) * f64::from(height) * style.map_or(1., |s| s.width_factor)
+            } else {
+                shape.width
+            };
+            spacer.font_id = FontId::monospace((size * advance as f32 / cell).clamp(1., size * 3.));
+            spacer.line_height = Some(size * 1.35);
+            job.append(text, 0., spacer);
+            self.0.push(Some((c, shape.clone(), format.color, height)));
+        }
+    }
+    /// Egui recolours even transparent glyphs on selection. Collapse only
+    /// the spacer triangles, retaining the cursor positions and native text.
+    pub(crate) fn layout(&self, ui: &egui::Ui, job: LayoutJob) -> Arc<egui::Galley> {
+        let mut galley = ui.fonts_mut(|f| f.layout_job(job));
+        if self.0.iter().any(Option::is_some) {
+            for row in &mut Arc::make_mut(&mut galley).rows {
+                let visual = &mut Arc::make_mut(&mut row.row).visuals;
+                if let Some(vertices) = visual.mesh.vertices.get_mut(visual.glyph_vertex_range.clone()) {
+                    for vertex in vertices.iter_mut().filter(|v| v.color == Color32::TRANSPARENT) {
+                        vertex.pos = egui::Pos2::ZERO;
+                    }
+                }
+            }
+        }
+        galley
+    }
+    pub(crate) fn paint(&self, ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) {
+        let painter = ui.painter().with_clip_rect(out.text_clip_rect.intersect(ui.clip_rect()));
+        let mut chars = self.0.iter();
+        for row in &out.galley.rows {
+            for glyph in &row.glyphs {
+                let Some(Some((ch, shape, color, height))) = chars.next() else { continue };
+                if *ch != glyph.chr {
+                    continue;
+                }
+                let origin = out.galley_pos + row.pos.to_vec2() + vec2(glyph.pos.x, (row.size.y + height) * 0.5);
+                if !painter.clip_rect().expand(*height * 2.).contains(origin) {
+                    continue;
+                }
+                for line in &shape.strokes {
+                    let points = line.iter().map(|p| origin + vec2(p.x as f32, -p.y as f32)).collect();
+                    painter.add(Shape::line(points, Stroke::new(1., *color)));
+                }
+            }
+            if row.ends_with_newline {
+                chars.next();
+            }
+        }
+    }
+}
+
 /// MTEXT editor area with the formatted preview; restores a pending caret position before laying text out with `base_h`, `px`, `width` and the theme tokens.
-fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32, t: &Tokens) {
+fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32, t: &Tokens, base_style: Option<&cadcraft_doc::TextStyle>) {
     let id = edit_id();
     if let Some(at) = st.caret.take() {
         let mut s = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
@@ -643,13 +748,15 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     let fmt = st.fmt.clone();
     let default_color = t.text;
     let faces = ui.fonts(|fonts| fonts.families());
-    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
+    let mut strokes = StrokeLayer::default();
+    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap;
         let s = text.as_str();
         let mut run = String::new();
         let mut cur: Option<CharFmt> = None;
-        let flush = |job: &mut LayoutJob, run: &mut String, f: &CharFmt| {
+        strokes.clear();
+        let mut flush = |job: &mut LayoutJob, run: &mut String, f: &CharFmt| {
             if run.is_empty() {
                 return;
             }
@@ -675,9 +782,12 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
                 None | Some(MTextColor::Aci(7)) => default_color,
                 Some(c) => color32(c),
             };
-            job.append(
+            strokes.append(
+                ui,
+                job,
                 run,
-                0.0,
+                if f.font.is_none() { base_style } else { None },
+                family,
                 TextFormat {
                     font_id: FontId::new(size, face),
                     color,
@@ -703,7 +813,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         if let Some(p) = &cur {
             flush(&mut job, &mut run, p);
         }
-        ui.fonts_mut(|f| f.layout_job(job))
+        strokes.layout(ui, job)
     };
     let mut buf = st.fmt.text().to_string();
     let out = egui::TextEdit::multiline(&mut buf)
@@ -715,6 +825,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         .char_limit(cadcraft_engine::mtext_edit::MAX_CHARS)
         .layouter(&mut layouter)
         .show(ui);
+    strokes.paint(ui, &out);
     out.response.response.clone().accessible_name(crate::tl!("Text"));
     // On opening, and while the text is empty, the editor takes the focus; a field of the toolbar
     // the user clicked keeps it.
@@ -752,6 +863,26 @@ mod tests {
 
     use crate::Services;
 
+    #[test]
+    fn editor_shx_preserves_text_and_uses_the_compiled_character_width() {
+        let bytes = cadcraft_fonts::shx::compile("*0,4,editor\n6,2,0,0\n*65,7,UCA\n1,064,040,06C,2,020,0\n").unwrap();
+        cadcraft_fonts::shx::register("editor-probe.shx", &bytes).unwrap();
+        let mut h = Harness::builder().build_ui(|ui| {
+            let mut layer = StrokeLayer::default();
+            let mut job = LayoutJob::default();
+            let format = TextFormat { font_id: FontId::proportional(20.), color: Color32::WHITE, ..Default::default() };
+            layer.append(ui, &mut job, "AA", None, "editor-probe.shx", format);
+            assert_eq!(job.text, "AA");
+            let (_, shape, _, height) = layer.0[0].as_ref().unwrap();
+            assert!((shape.width - f64::from(*height)).abs() < 0.001);
+            assert_eq!(shape.strokes[0].len(), 4);
+            let galley = layer.layout(ui, job);
+            assert!(galley.rows[0].visuals.mesh.vertices.iter().all(|v| v.pos == egui::Pos2::ZERO));
+            assert!((galley.size().x - 2. * height).abs() < 2.);
+        });
+        h.run();
+    }
+
     /// Clicking Diameter inserts U+2300 into both the formatted text and `to_contents()`, selects it, and leaves no unnamed widget.
     #[test]
     fn diameter_insertion_keeps_real_text_and_renders_without_optional_fonts() {
@@ -768,7 +899,7 @@ mod tests {
         let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).with_context_setup(install_diameter_glyph).build_ui_state(
             |ui, state| {
                 toolbar(ui, state, 2.5);
-                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get());
+                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get(), None);
             },
             state,
         );
@@ -798,7 +929,7 @@ mod tests {
         let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).build_ui_state(
             |ui, state| {
                 toolbar(ui, state, 2.5);
-                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get());
+                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get(), None);
             },
             state,
         );

@@ -137,13 +137,30 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                         s.clear_undoer();
                         s.store(ui.ctx(), edit_id());
                     }
+                    let style = app.session.doc().ok().and_then(|d| d.text_style(&mt.style));
+                    let mut strokes = crate::mtext_editor::StrokeLayer::default();
+                    let mut layout = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
+                        let mut job = egui::text::LayoutJob { break_on_newline: false, ..Default::default() };
+                        strokes.clear();
+                        strokes.append(
+                            ui,
+                            &mut job,
+                            text.as_str(),
+                            style,
+                            "",
+                            egui::TextFormat { font_id: font.clone(), color: t.text, ..Default::default() },
+                        );
+                        strokes.layout(ui, job)
+                    };
                     let out = egui::TextEdit::singleline(&mut st.text)
                         .id(edit_id())
-                        .font(font)
+                        .font(font.clone())
+                        .layouter(&mut layout)
                         .text_color(t.text)
                         .frame(egui::Frame::NONE)
                         .desired_width(width)
                         .show(ui);
+                    strokes.paint(ui, &out);
                     // It opens with the whole text selected, as AutoCAD's does: typing replaces it.
                     if !st.focused {
                         out.response.request_focus();

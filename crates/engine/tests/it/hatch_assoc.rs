@@ -48,6 +48,24 @@ fn square_of_lines(s: &mut Session) -> (Vec<String>, String) {
     (ls, h)
 }
 
+#[test]
+fn free_hatch_edge_moves_without_scaling_pattern_or_opposite_edge() {
+    let mut s = Session::new();
+    let (_, h) = square_of_lines(&mut s);
+    s.execute("hatchedit", &json!({"handles":[h],"associative":false})).unwrap();
+    let before = hatch(&s, &h);
+    let kind = EntityKind::Hatch(before.clone());
+    let at = |x, y| cadcraft_engine::geom::Vec2::new(x, y);
+    let index = kind.grips().iter().position(|p| p.near(at(10., 5.), 1e-6)).unwrap();
+    let after = cadcraft_engine::grips::stretch_grip(&kind, index, at(16., 7.)).unwrap();
+    let grips = after.grips();
+    for pt in [at(16., 0.), at(16., 10.), at(0., 0.), at(0., 10.)] {
+        assert!(grips.iter().any(|p| p.near(pt, 1e-6)));
+    }
+    let EntityKind::Hatch(h) = after else { panic!() };
+    assert_eq!(h.scale, before.scale);
+}
+
 fn close(a: f64, b: f64) -> bool {
     (a - b).abs() < 1e-6 * (1.0 + b.abs())
 }

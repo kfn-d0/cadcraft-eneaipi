@@ -491,6 +491,17 @@ impl Interactive for TableEditM {
             }
             (None, Input::Enter) => Ok(Step::Cancel),
             (Some(_), Input::Enter) => Ok(Step::Done),
+            (Some((h, r, c)), Input::Keyword(action)) if matches!(action.as_str(), "DeleteRow" | "DeleteColumn") => {
+                let q = json!({ "handle": h.hex(), "row": r, "col": c });
+                let remove = if action == "DeleteRow" { super::run_delete_row } else { super::run_delete_col };
+                match remove(s, &q) {
+                    Ok(_) => Ok(Step::Done),
+                    Err(e) => {
+                        s.echo(e.to_string());
+                        Ok(Step::Continue)
+                    }
+                }
+            }
             (Some((h, r, c)), Input::Text(t) | Input::Keyword(t)) => {
                 let q = json!({ "handle": h.hex(), "row": r, "col": c, "text": t });
                 match super::run_set(s, &q) {

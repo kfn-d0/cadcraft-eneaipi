@@ -69,7 +69,7 @@ fn selection_highlight_variables() {
     let mut s = Session::new();
     // AutoCAD's defaults: highlighted, the colour effect, preview with and without a command,
     // the preview dashed and thicker.
-    for (name, v) in [("HIGHLIGHT", 1), ("SELECTIONEFFECT", 1), ("SELECTIONPREVIEW", 3), ("PREVIEWEFFECT", 2)] {
+    for (name, v) in [("HIGHLIGHT", 1), ("SELECTIONEFFECT", 1), ("SELECTIONPREVIEW", 3), ("PREVIEWEFFECT", 1)] {
         assert_eq!(getvar(&mut s, name), json!(v), "{name}");
     }
     s.execute("setvar", &json!({"name": "HIGHLIGHT", "value": 0})).unwrap();

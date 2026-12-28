@@ -150,6 +150,11 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                     if out.response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         done = Done::Ok;
                     }
+                    if matches!(ed.kind, EditorKind::Line) {
+                        ui.collapsing(crate::tl!("Drawing preview"), |ui| {
+                            crate::mtext_editor::drawing_preview(ui, app, mt, st.text.clone());
+                        });
+                    }
                     if let EditorKind::Dimension { measured } = &ed.kind {
                         ui.label(RichText::new(format!("<> = {measured}")).small().color(t.text_dim));
                     }

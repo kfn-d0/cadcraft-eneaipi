@@ -99,6 +99,65 @@ fn color32(c: MTextColor) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
+/// Typeset the draft with the drawing's styles, inline formatting and true wrapping
+/// width. Fit only after layout so zoom and the editor's minimum size cannot reflow it.
+pub(crate) fn drawing_preview(ui: &mut egui::Ui, app: &CadApp, mt: &cadcraft_doc::MText, contents: String) {
+    if contents.is_empty() {
+        return;
+    }
+    let Ok(d) = app.session.doc() else { return };
+    let list = draft_list(app, d, mt, contents);
+    paint_preview(ui, app, &list);
+}
+
+fn draft_list(app: &CadApp, d: &cadcraft_doc::Drawing, mt: &cadcraft_doc::MText, contents: String) -> cadcraft_render::DisplayList {
+    use cadcraft_doc::{Entity, EntityKind, Handle};
+    let source = app.session.text_editor().and_then(|editor| Handle::parse_hex(&editor.key)).and_then(|h| d.entity(h));
+    let kind = match source.map(|e| &e.kind) {
+        Some(EntityKind::Text(t)) => {
+            let mut line = t.clone();
+            line.value = contents;
+            EntityKind::Text(line)
+        }
+        Some(EntityKind::AttDef(a)) => {
+            let mut line = a.text.clone();
+            line.value = contents;
+            EntityKind::Text(line)
+        }
+        _ => {
+            let mut draft = mt.clone();
+            draft.contents = contents;
+            EntityKind::MText(draft)
+        }
+    };
+    let entity = Entity { handle: Handle(0), common: source.map(|e| e.common.clone()).unwrap_or_default(), kind };
+    let opts = cadcraft_render::Options { tolerance: (mt.height / 64.0).max(1e-8), on_screen: true, ..Default::default() };
+    cadcraft_render::build_entities(d, [&entity], &opts)
+}
+
+fn paint_preview(ui: &mut egui::Ui, app: &CadApp, list: &cadcraft_render::DisplayList) {
+    let b = list.bounds;
+    if b.is_empty() {
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(24.0), 112.0), Sense::hover());
+    let area = rect.shrink(6.0);
+    let scale = (f64::from(area.width()) / b.width().max(1e-9)).min(f64::from(area.height()) / b.height().max(1e-9));
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let xf = crate::canvas::Xf { rect: area, center: b.center(), scale, twist: 0.0 };
+    let bg = Tokens::get().canvas;
+    ui.painter().rect_filled(rect, 2.0, bg);
+    crate::canvas::draw_list(
+        &ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())),
+        &xf,
+        list,
+        cadcraft_color::Rgb(bg.r(), bg.g(), bg.b()),
+        app.session.settings.lwdisplay,
+    );
+}
+
 /// Show the editor while MTEXT, TEXTEDIT on an MTEXT, or TABLEDIT on a table cell, collects its
 /// text; clears its state when none is running.
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
@@ -137,6 +196,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let max_x = (rect.right() - width - 8.0).max(rect.left());
     let pos = pos2(at.x.clamp(rect.left(), max_x), at.y.clamp(rect.top() + st.top, (rect.bottom() - 120.0).max(rect.top() + st.top)));
 
+    let table = app.session.running.as_ref().is_some_and(|r| r.id == "tabledit");
+    let mut deletion = None;
     let mut done = Done::No;
     let top_start = pos.y - st.top;
     egui::Area::new(egui::Id::unique("mtext_editor_area")).order(egui::Order::Foreground).fixed_pos(pos2(pos.x, top_start)).show(ctx, |ui| {
@@ -144,9 +205,28 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             ui.set_width(width);
             let y0 = ui.cursor().top();
             toolbar(ui, &mut st, base_h);
+            if table {
+                ui.horizontal_wrapped(|ui| {
+                    for (label, action) in [(crate::tl!("Delete row"), "DeleteRow"), (crate::tl!("Delete column"), "DeleteColumn")] {
+                        ui.menu_button(label, |ui| {
+                            if ui.button(crate::tl!("Confirm deletion")).clicked() {
+                                deletion = Some(action);
+                                ui.close();
+                            }
+                        });
+                    }
+                });
+            }
             ruler(ui, &mut st, px, width, base_h);
             st.top = ui.cursor().top() - y0;
-            text_box(ui, &mut st, base_h, px, width, &t);
+            egui::ScrollArea::vertical().id_salt("paragraphs").max_height((rect.height() * 0.32).max(96.0)).show(ui, |ui| {
+                text_box(ui, &mut st, base_h, px, width, &t);
+            });
+            if !table {
+                egui::CollapsingHeader::new(crate::tl!("Drawing preview")).default_open(rect.height() > 650.0).show(ui, |ui| {
+                    drawing_preview(ui, app, &mt, st.fmt.to_contents());
+                });
+            }
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
                 if ui.button(crate::tl!("OK")).clicked() {
@@ -165,10 +245,17 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     } else if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
         done = Done::Ok;
     }
+    if let Some(action) = deletion.filter(|_| matches!(done, Done::No)) {
+        app.text_draft = None;
+        if let Err(e) = app.session.input(cadcraft_engine::Input::Keyword(action.into())) {
+            app.session.echo(e.to_string());
+        }
+        return;
+    }
     match done {
         Done::No => {
             let contents = st.fmt.to_contents();
-            let changed = !st.fmt.is_empty() && !Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
+            let changed = (table || !st.fmt.is_empty()) && !Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
             if changed {
                 let mut answers = vec![cadcraft_engine::Input::Text(contents)];
                 if app.session.running.as_ref().is_some_and(|r| r.id == "mtext") {
@@ -184,13 +271,11 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             app.text_draft = None;
             ctx.data_mut(|d| d.remove::<State>(state_id()));
             // The editor holds the whole contents: one input, then Enter ends MTEXT's text entry.
-            // Emptied while editing an existing object (MTEXT, or a table cell, #3136): it keeps
-            // its text (Enter), as TEXTEDIT keeps it for an empty answer, and for one left
-            // unchanged (no undo step).
+            // TABLEDIT distinguishes an explicit empty value from Enter (keep the default).
             let in_place = app.session.running.as_ref().is_some_and(|r| r.id == "textedit" || r.id == "tabledit");
             let contents = st.fmt.to_contents();
             let unchanged = in_place && Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
-            if !st.fmt.is_empty() && !unchanged {
+            if (table || !st.fmt.is_empty()) && !unchanged {
                 let _ = app.session.input(cadcraft_engine::Input::Text(contents));
             } else if in_place {
                 let _ = app.session.input(cadcraft_engine::Input::Enter);
@@ -572,8 +657,8 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
                     color,
                     italics: f.italic,
                     underline: if f.underline { Stroke::new(1.0, color) } else { Stroke::NONE },
-                    // The editor has one weight of each font: bold is shown wider.
-                    extra_letter_spacing: if f.bold { size * 0.06 } else { 0.0 },
+                    // Emphasise without changing advances and line breaks.
+                    background: if f.bold { t.accent.gamma_multiply(0.18) } else { Color32::TRANSPARENT },
                     ..TextFormat::default()
                 },
             );
@@ -831,6 +916,22 @@ mod tests {
         assert!(app.session.editing_mtext().is_some_and(|m| m.contents.contains("second")), "TEXTEDIT is on the second MTEXT");
         frame(&mut app);
         assert_eq!(ctx.data_mut(|d| d.get_temp::<State>(state_id())).expect("editor open").fmt.text(), "second one");
+    }
+
+    #[test]
+    fn preview_wraps_at_the_drawing_width_before_fitting_the_editor() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        app.run("mtext", serde_json::json!({ "at":[0,20], "text":"Scope", "height":2.5, "width":20 })).unwrap();
+        let d = app.session.doc().unwrap();
+        let cadcraft_doc::EntityKind::MText(mt) = &d.model.last().unwrap().kind else { panic!() };
+        let mut wide = mt.clone();
+        wide.width = 250.0;
+        let words = "Escopo do projeto e informações sobre a instalação";
+        let narrow = draft_list(&app, d, mt, words.into());
+        let broad = draft_list(&app, d, &wide, words.into());
+        assert!(narrow.bounds.height() > broad.bounds.height());
+        assert!(narrow.bounds.width() < broad.bounds.width());
+        assert_eq!(mt.contents, "Scope");
     }
 
     #[test]

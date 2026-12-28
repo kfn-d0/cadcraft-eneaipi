@@ -397,6 +397,11 @@ fn selection(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) 
             changes.insert("QPMODE".into(), json!(i32::from(qp)));
         }
         left.add_space(4.0);
+        let mut solid = st.selectioneffect == 1 && st.previeweffect == 1;
+        if left.checkbox(&mut solid, crate::tl!("Solid selection and hover outlines")).changed() {
+            changes.insert("SELECTIONEFFECT".into(), json!(u8::from(solid)));
+            changes.insert("PREVIEWEFFECT".into(), json!(if solid { 1 } else { 2 }));
+        }
         let selection_caption = left.label(crate::tl!("Selection effect color"));
         color_row(
             left,

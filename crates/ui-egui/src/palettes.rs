@@ -1188,6 +1188,7 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
             });
         });
     });
+    let uniform_scale = |i: &cadcraft_doc::Insert| (i.scale.x == i.scale.y && i.scale.x == i.scale.z).then_some(i.scale.x);
     let real = |v: f64| format!("{v:.4}");
     let realx = |v: f64| exact(real(v), v);
     // Rotations show as the drawing measures directions (ANGBASE, ANGDIR).
@@ -1305,7 +1306,9 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
                 prop_row(ui, "Position Y", |ui| read_only(ui, &len(i.insert.y)));
                 prop_row(ui, "Position Z", |ui| read_only(ui, &len(i.insert.z)));
                 num(ui, "Rotation", "rotation", real(angles.shown(i.rotation).to_degrees()), &mut set, &mut bad, ids);
-                num(ui, "Scale", "scale", real(i.scale.x), &mut set, &mut bad, ids);
+                num(ui, "Scale X", "scaleX", real(i.scale.x), &mut set, &mut bad, ids);
+                num(ui, "Scale Y", "scaleY", real(i.scale.y), &mut set, &mut bad, ids);
+                num(ui, "Uniform scale", "scale", uniform_scale(i).map(real).unwrap_or_default(), &mut set, &mut bad, ids);
                 if let Some((_, props)) = custom.filter(|(_, p)| !p.is_empty()) {
                     group(ui, "Custom");
                     for p in &props {
@@ -1574,8 +1577,15 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
                 let rotation = shared("insert.rotation", &|k| if let EntityKind::Insert(i) = k { Some(degx(i.rotation)) } else { None });
                 num(ui, "Rotation", "rotation", rotation, &mut set, &mut bad, ids);
-                let scale = shared("insert.scale", &|k| if let EntityKind::Insert(i) = k { Some(realx(i.scale.x)) } else { None });
-                num(ui, "Scale", "scale", scale, &mut set, &mut bad, ids);
+                let sx = shared("insert.scaleX", &|k| if let EntityKind::Insert(i) = k { Some(realx(i.scale.x)) } else { None });
+                let sy = shared("insert.scaleY", &|k| if let EntityKind::Insert(i) = k { Some(realx(i.scale.y)) } else { None });
+                num(ui, "Scale X", "scaleX", sx, &mut set, &mut bad, ids);
+                num(ui, "Scale Y", "scaleY", sy, &mut set, &mut bad, ids);
+                let scale = shared("insert.scale", &|k| match k {
+                    EntityKind::Insert(i) => uniform_scale(i).map(realx),
+                    _ => None,
+                });
+                num(ui, "Uniform scale", "scale", scale, &mut set, &mut bad, ids);
             }
             _ => {}
         }

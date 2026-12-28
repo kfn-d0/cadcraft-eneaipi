@@ -59,7 +59,7 @@ impl Session {
             return Ok(());
         }
         let ap = self.pixel_size() * self.settings.pickbox.max(1.0) * 1.5;
-        match select::pick_in(self.doc()?, &space, self.viewport_frozen(), p, ap) {
+        match select::pointer_pick(self.doc()?, &space, self.viewport_frozen(), p, ap) {
             Some(h) => self.idle_pick(h, shift),
             None => self.pending_window = Some(PendingWindow { corner: p, during_command: false }),
         }
@@ -212,7 +212,7 @@ impl Session {
         }
         // The viewport shows model space only: its frozen layers hide nothing on the sheet.
         let frozen = if *space == Space::Model { self.viewport_frozen() } else { &[] };
-        Ok(select::pick_in(d, space, frozen, p, aperture))
+        Ok(select::pointer_pick(d, space, frozen, p, aperture))
     }
 }
 

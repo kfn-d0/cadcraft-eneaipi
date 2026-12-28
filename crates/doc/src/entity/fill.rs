@@ -48,6 +48,19 @@ pub struct Hatch {
     pub pattern_lines: Vec<crate::library::PatternLine>,
 }
 
+impl HatchLoop {
+    /// A linked loop follows its source geometry. A repeated closing point
+    /// represents the same vertex as the first.
+    pub fn editable_vertices(&self, associative: bool) -> usize {
+        if associative && !self.sources.is_empty() {
+            return 0;
+        }
+        let v = &self.vertices;
+        let n = v.len().saturating_sub(usize::from(v.first().map(|p| p.p) == v.last().map(|p| p.p)));
+        if n >= 3 && v.iter().all(|p| p.bulge == 0.0) { n } else { 0 }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Gradient {

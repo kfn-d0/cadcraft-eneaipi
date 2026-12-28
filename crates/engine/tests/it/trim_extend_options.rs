@@ -7,6 +7,22 @@ use cadcraft_engine::doc::geom::Vec2;
 use cadcraft_engine::{Input, Session};
 use serde_json::json;
 
+#[test]
+fn large_crossing_tracks_previous_cuts_and_preserves_undo() {
+    let mut s = session(&["5,-1 5,40"]);
+    for y in 0..32 {
+        s.cmdline(&format!("LINE 0,{y} 10,{y}")).unwrap();
+        s.cmdline("").unwrap();
+    }
+    let before = lines(&s);
+    s.execute("trim", &json!({"crossing":[[1,-1],[3,32]],"mode":"quick"})).unwrap();
+    let result = lines(&s);
+    assert_eq!(result.len(), before.len());
+    assert!(result.iter().all(|line| line.0.0 == 5.0));
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(lines(&s), before);
+}
+
 type Seg = ((f64, f64), (f64, f64));
 
 fn r(v: f64) -> f64 {

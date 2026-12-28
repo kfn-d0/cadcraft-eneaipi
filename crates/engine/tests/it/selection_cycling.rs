@@ -18,6 +18,18 @@ fn drawing() -> (Session, Vec<Handle>) {
 }
 
 #[test]
+fn pointer_prefers_closest_parallel_line_and_ties_keep_draw_order() {
+    let mut s = Session::new();
+    for y in [0., 0., 0.0001] {
+        s.execute("line", &serde_json::json!({"points":[[0,y],[10,y]]})).unwrap();
+    }
+    let expected = s.doc().unwrap().model.iter().nth(1).unwrap().handle;
+    s.set_selection(Vec::new());
+    s.idle_click(cadcraft_engine::geom::Vec2::new(5., 0.), false).unwrap();
+    assert_eq!(s.selection(), vec![expected]);
+}
+
+#[test]
 fn pick_all_lists_every_object_under_the_pick_box() {
     let (s, hs) = drawing();
     let d = s.doc().unwrap();

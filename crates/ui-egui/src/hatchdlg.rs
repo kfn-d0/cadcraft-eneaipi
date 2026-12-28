@@ -570,6 +570,14 @@ fn fill_ui(ui: &mut egui::Ui, f: &mut Fill, action: &mut Action) {
 fn options_ui(ui: &mut egui::Ui, st: &mut HatchDlgState, action: &mut Action) {
     if st.edit.is_empty() || st.edit.len() == 1 {
         ui.strong(crate::tl!("Boundaries"));
+        if st.edit.is_empty() {
+            ui.label(crate::tl!("Pick inside a closed area or select its outline. Press Enter to review the fill."));
+        }
+        if st.fill.associative {
+            ui.label(crate::tl!("Edit the source outline to reshape a linked hatch. Turn off Associative to edit it independently."));
+        } else {
+            ui.label(crate::tl!("After applying, drag a polygon corner or the midpoint of an edge to reshape the fill."));
+        }
         if ui.button(crate::tl!("Add: Pick points")).clicked() {
             *action = Action::Pick(PickMode::Points);
         }

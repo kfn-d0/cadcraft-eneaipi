@@ -17,6 +17,15 @@ fn with_block() -> Session {
     s
 }
 
+#[test]
+fn local_scale_does_not_change_the_other_axis() {
+    let mut s = with_block();
+    let h = s.doc().unwrap().model.last().unwrap().handle;
+    s.execute("properties.set", &json!({"handles":[h.hex()], "scaleX":3})).unwrap();
+    let EntityKind::Insert(i) = &s.doc().unwrap().entity(h).unwrap().kind else { panic!() };
+    assert_eq!((i.scale.x, i.scale.y), (3., 2.));
+}
+
 fn lines(s: &Session) -> Vec<(f64, f64, f64, f64)> {
     s.doc().unwrap().model.iter().filter_map(|e| if let EntityKind::Line(l) = &e.kind { Some((l.a.x, l.a.y, l.b.x, l.b.y)) } else { None }).collect()
 }

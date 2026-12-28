@@ -642,7 +642,14 @@ impl EntityKind {
             EntityKind::Hatch(h) => {
                 let b = Bounds2::from_points(h.loops.iter().flat_map(|l| l.vertices.iter().map(|v| v.p)));
                 let mut grips = vec![b.center()];
-                if !b.is_empty() && b.width() > 0.0 && b.height() > 0.0 {
+                for boundary in &h.loops {
+                    let n = boundary.editable_vertices(h.associative);
+                    for (v, w) in boundary.vertices.iter().zip(boundary.vertices.iter().take(n).cycle().skip(1)).take(n) {
+                        grips.push(v.p);
+                        grips.push((v.p + w.p) * 0.5);
+                    }
+                }
+                if grips.len() == 1 && !b.is_empty() && b.width() > 0.0 && b.height() > 0.0 {
                     grips.extend(b.corners());
                 }
                 grips

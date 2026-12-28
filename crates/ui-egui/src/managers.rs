@@ -566,7 +566,7 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
         .unwrap_or_default();
     let mut action = None;
     let choices = PageChoices::new(ctx, d);
-    egui::Window::new("Page Setup Manager").open(open).default_size(vec2(560.0, 300.0)).resizable(true).show(ctx, |ui| {
+    egui::Window::new("Page Setup Manager").open(open).default_size(vec2(680.0, 430.0)).resizable(true).show(ctx, |ui| {
         if layouts.is_empty() {
             ui.label("This drawing has no layouts.");
             return;
@@ -593,6 +593,25 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
             });
             let (w, h) = if page.landscape { (page.height_mm, page.width_mm) } else { (page.width_mm, page.height_mm) };
             right.label(RichText::new(format!("{w:.1} × {h:.1} mm")).color(t.text_dim));
+            let sheet = cadcraft_render::paper::Sheet::from_page(page, 1.0);
+            let p = sheet.printable;
+            let (space, _) = left.allocate_exact_size(vec2(left.available_width().max(64.0), 148.0), Sense::hover());
+            let fit = (f64::from(space.width() - 12.0) / sheet.size.x).min(f64::from(space.height() - 12.0) / sheet.size.y);
+            let frame = egui::Rect::from_center_size(space.center(), vec2((sheet.size.x * fit) as f32, (sheet.size.y * fit) as f32));
+            let screen = |pt: cadcraft_geom::Vec2| frame.left_bottom() + vec2((pt.x * fit) as f32, (-pt.y * fit) as f32);
+            let inner = egui::Rect::from_two_pos(screen(p.min), screen(p.max));
+            left.painter().rect_filled(frame, 0.0, t.canvas);
+            left.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, t.canvas_ink), egui::StrokeKind::Inside);
+            left.painter().rect_stroke(inner, 0.0, Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
+            left.label(format!("{} · {:.1} × {:.1} mm", crate::tl!("Printable area"), p.width(), p.height()));
+            left.label(format!(
+                "{} (mm)  ← {:.1}   ↑ {:.1}   → {:.1}   ↓ {:.1}",
+                crate::tl!("Margins"),
+                p.min.x,
+                sheet.size.y - p.max.y,
+                sheet.size.x - p.max.x,
+                p.min.y
+            ));
         });
     });
     set_temp(ctx, "pagesetup_sel", sel);

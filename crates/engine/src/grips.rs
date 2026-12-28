@@ -40,6 +40,20 @@ fn stretch_hatch_boundary(h: &mut cadcraft_doc::Hatch, mut offset: usize, delta:
         let a = offset / 2;
         let b = (a + 1) % n;
         let edge = offset % 2 == 1;
+        if edge && v.get(a)?.bulge != 0.0 {
+            let (start, end) = (v.get(a)?.p, v.get(b)?.p);
+            let (arc, _) = cadcraft_geom::bulge_to_arc(start, end, v.get(a)?.bulge)?;
+            let at = arc.mid_point() + delta;
+            if at.near(start, EPS) || at.near(end, EPS) {
+                return None;
+            }
+            let bulge = crate::cmd::curves::bulge_through(start, at, end);
+            if !bulge.is_finite() {
+                return None;
+            }
+            v.get_mut(a)?.bulge = bulge;
+            return Some(true);
+        }
         let shift = if edge {
             let ab = v.get(b)?.p - v.get(a)?.p;
             let normal = Vec2::new(-ab.y, ab.x).normalized();

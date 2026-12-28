@@ -57,7 +57,7 @@ impl HatchLoop {
         }
         let v = &self.vertices;
         let n = v.len().saturating_sub(usize::from(v.first().map(|p| p.p) == v.last().map(|p| p.p)));
-        if n >= 3 && v.iter().all(|p| p.bulge == 0.0) { n } else { 0 }
+        if n >= 3 || (n == 2 && v.iter().any(|p| p.bulge != 0.0)) { n } else { 0 }
     }
 }
 

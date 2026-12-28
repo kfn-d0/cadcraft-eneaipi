@@ -53,6 +53,23 @@ fn type_into(h: &mut Harness<'static, CadApp>, shown: &str, text: &str) {
     h.run_steps(3);
 }
 
+#[test]
+fn table_range_survives_described_rows_and_clears_only_the_clicked_cell() {
+    let mut h = palettes(|app| {
+        app.run("table", json!({"at":[0,0],"rows":2,"cols":2,"cells":[["Alpha","Beta"],["Gamma","Delta"]]})).unwrap();
+    });
+    h.get_by_label("Delta").click();
+    h.run_steps(3);
+    h.get_by_label("Clear cells").click();
+    h.run_steps(3);
+    h.get_by_label("Confirm clear").click();
+    h.run_steps(4);
+    let EntityKind::Table(table) = &h.state().session.doc().unwrap().model.iter().next().unwrap().kind else { panic!() };
+    assert_eq!(table.cells[0][0].text, "Alpha");
+    assert_eq!(table.cells[1][0].text, "Gamma");
+    assert!(table.cells[1][1].text.is_empty());
+}
+
 fn dims(app: &CadApp) -> Vec<Dimension> {
     app.session.doc().unwrap().model.iter().filter_map(|e| if let EntityKind::Dimension(d) = &e.kind { Some(d.clone()) } else { None }).collect()
 }

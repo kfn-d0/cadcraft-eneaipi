@@ -576,7 +576,7 @@ fn options_ui(ui: &mut egui::Ui, st: &mut HatchDlgState, action: &mut Action) {
         if st.fill.associative {
             ui.label(crate::tl!("Edit the source outline to reshape a linked hatch. Turn off Associative to edit it independently."));
         } else {
-            ui.label(crate::tl!("After applying, drag a polygon corner or the midpoint of an edge to reshape the fill."));
+            ui.label(crate::tl!("After applying, drag a vertex or the midpoint of a straight or curved edge to reshape the fill."));
         }
         if ui.button(crate::tl!("Add: Pick points")).clicked() {
             *action = Action::Pick(PickMode::Points);

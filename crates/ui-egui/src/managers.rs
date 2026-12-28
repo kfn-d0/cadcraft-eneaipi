@@ -582,6 +582,19 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
                 }
             });
             let Some((_, name, page)) = layouts.iter().find(|l| l.1 == sel) else { return };
+            left.horizontal_wrapped(|ui| {
+                ui.menu_button(crate::tl!("Copy settings from"), |ui| {
+                    for (_, source, page) in &layouts {
+                        if source != name && ui.button(format!("{source} · {}", page.paper)).clicked() {
+                            action = Some(("pagesetup", json!({"layout":name,"copyFrom":source})));
+                            ui.close();
+                        }
+                    }
+                });
+                if ui.button(crate::tl!("Duplicate sheet")).on_hover_text(crate::tl!("Copy the layout with its viewports and page setup")).clicked() {
+                    action = Some(("layout.copy", json!({"from":name})));
+                }
+            });
             right.label(RichText::new(format!("Page setup of {name}")).strong());
             // Layout plotting always prints the whole sheet, so only that area is offered.
             let paper_mm = cadcraft_render::paper::page_unit_mm(d, page) == 1.0;
@@ -604,14 +617,22 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
             left.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, t.canvas_ink), egui::StrokeKind::Inside);
             left.painter().rect_stroke(inner, 0.0, Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
             left.label(format!("{} · {:.1} × {:.1} mm", crate::tl!("Printable area"), p.width(), p.height()));
-            left.label(format!(
-                "{} (mm)  ← {:.1}   ↑ {:.1}   → {:.1}   ↓ {:.1}",
-                crate::tl!("Margins"),
-                p.min.x,
-                sheet.size.y - p.max.y,
-                sheet.size.x - p.max.x,
-                p.min.y
-            ));
+            left.label(format!("{} (mm)", crate::tl!("Margins")));
+            let [l, b, r, top] = page.margins_mm;
+            let mut margins = page.margins_mm;
+            left.horizontal_wrapped(|ui| {
+                for ((edge, limit), value) in [("←", sheet.size.x - r), ("↓", sheet.size.y - top), ("→", sheet.size.x - l), ("↑", sheet.size.y - b)]
+                    .into_iter()
+                    .zip(&mut margins)
+                {
+                    let label = ui.label(edge);
+                    ui.add(egui::DragValue::new(value).speed(0.1).range(0.0..=(limit - 0.01).clamp(0.0, 1000.0)).clamp_existing_to_range(false))
+                        .labelled_by(label.id);
+                }
+            });
+            if margins != page.margins_mm {
+                action = Some(("pagesetup", json!({"layout":name,"margins":margins})));
+            }
         });
     });
     set_temp(ctx, "pagesetup_sel", sel);

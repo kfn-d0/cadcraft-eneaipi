@@ -296,3 +296,18 @@ fn hatch_template(s: &mut Session) -> Hatch {
     let hh = hatch_at(s, &[[205.0, 205.0]]);
     hatch(s, &hh)
 }
+
+#[test]
+fn curved_edge_grip_changes_sagitta_with_endpoints_fixed() {
+    let mut s = Session::new();
+    s.execute("circle", &json!({"center":[0,0],"radius":10})).unwrap();
+    let h = handle(&s.execute("hatch", &json!({"points":[[0,0]],"associative":false})).unwrap());
+    let original = hatch(&s, &h);
+    let k = EntityKind::Hatch(original.clone());
+    let dest = k.grips()[2] * 1.3;
+    let EntityKind::Hatch(changed) = cadcraft_engine::grips::stretch_grip(&k, 2, dest).unwrap() else { panic!() };
+    assert_ne!(original.loops[0].vertices[0].bulge, changed.loops[0].vertices[0].bulge);
+    for (a, b) in original.loops[0].vertices.iter().zip(&changed.loops[0].vertices) {
+        assert_eq!(a.p, b.p);
+    }
+}

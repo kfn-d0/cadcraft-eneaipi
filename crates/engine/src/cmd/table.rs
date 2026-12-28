@@ -33,7 +33,7 @@ pub fn specs() -> Vec<CommandSpec> {
             .params("{at: [x,y], rows (data rows), cols, rowHeight?, colWidth?, cells?: [[text]], title?: text, header?: [text]}")
             .interactive(|s| Ok(Box::new(TableM::new(s)))),
         CommandSpec::new("table.set", "Set Table Cell", run_set)
-            .params("{handle, row, col, text? (text starting with = is a formula), formula?: \"=Sum(A2:A5)\"}"),
+            .params("{handle, row, col, rows?, cols?, rowHeight?, colWidth?, clear?: true, text? (text starting with = is a formula), formula?: \"=Sum(A2:A5)\"}"),
         CommandSpec::new("table.insertrow", "Insert Row", run_insert_row).params("{handle, row? (insert before; default: append), height?}"),
         CommandSpec::new("table.deleterow", "Delete Row", run_delete_row).params("{handle, row}"),
         CommandSpec::new("table.insertcol", "Insert Column", run_insert_col).params("{handle, col? (insert before; default: append), width?}"),
@@ -238,7 +238,51 @@ fn cell_at(p: &Value, t: &Table) -> std::result::Result<(usize, usize), String> 
     Ok((r, c))
 }
 
+fn range_edit(s: &mut Session, p: &Value) -> Result<Value> {
+    edit(s, p, "table.set", |t| {
+        let (r, c) = cell_at(p, t)?;
+        let count = |k: &str| if p.get(k).is_some() { usize_param(p, k).unwrap_or(0) } else { 1 };
+        let (rows, cols) = (count("rows"), count("cols"));
+        if rows == 0 || cols == 0 || rows > t.row_heights.len() - r || cols > t.col_widths.len() - c {
+            return Err("Invalid cell range.".into());
+        }
+        for (key, items, start, n) in [("rowHeight", &mut t.row_heights, r, rows), ("colWidth", &mut t.col_widths, c, cols)] {
+            if let Some(v) = p.get(key) {
+                let size = v.as_f64().filter(|x| *x > 0. && *x <= 1e9).ok_or("Enter a positive cell size.")?;
+                for dim in items.iter_mut().skip(start).take(n) {
+                    *dim = size;
+                }
+            }
+        }
+        if p["clear"].as_bool() == Some(true) {
+            for (ar, ac, nr, nc) in anchors(t) {
+                if ar < r + rows
+                    && ac < c + cols
+                    && ar.saturating_add(nr) > r
+                    && ac.saturating_add(nc) > c
+                    && (ar < r || ac < c || ar.saturating_add(nr) > r + rows || ac.saturating_add(nc) > c + cols)
+                {
+                    return Err("Include the entire merged cell before clearing.".into());
+                }
+            }
+            for row in t.cells.iter_mut().skip(r).take(rows) {
+                for cell in row.iter_mut().skip(c).take(cols) {
+                    cell.text.clear();
+                    cell.formula = None;
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
 fn run_set(s: &mut Session, p: &Value) -> Result<Value> {
+    if p.get("rowHeight").is_some() || p.get("colWidth").is_some() || p["clear"].as_bool() == Some(true) {
+        if p.get("text").is_some() || p.get("formula").is_some() {
+            return Err(bad("table.set", "Set text and edit ranges separately."));
+        }
+        return range_edit(s, p);
+    }
     let text = str_param(p, "text").unwrap_or("").to_string();
     // A formula: the `formula` parameter, or text starting with "=".
     let formula = match str_param(p, "formula") {

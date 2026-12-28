@@ -309,3 +309,21 @@ fn json_forms_take_fence_crossing_edge_mode_and_mode() {
     assert_eq!(r["extended"], 1);
     assert_eq!(lines(&s), vec![((0.0, 0.0), (10.0, 0.0)), ((10.0, -5.0), (10.0, 5.0))]);
 }
+
+#[test]
+fn mixed_crossing_splits_polylines_and_trims_circles_without_stale_edges() {
+    let mut s = session(&["-1,-5 -1,170", "1,-5 1,170"]);
+    for n in 0..20 {
+        let y = n * 8;
+        if n % 2 == 0 {
+            s.execute("circle", &json!({"center":[0,y],"radius":3})).unwrap();
+        } else {
+            s.execute("pline", &json!({"vertices":[[-3,y],[0,y],[3,y]]})).unwrap();
+        }
+    }
+    let out = s.execute("trim", &json!({"crossing":[[-0.5,-4],[0.5,168]],"mode":"quick"})).unwrap();
+    assert_eq!(out["trimmed"], 20);
+    let model = &s.doc().unwrap().model;
+    assert_eq!(model.iter().filter(|e| matches!(e.kind, EntityKind::Arc(_))).count(), 10);
+    assert_eq!(model.iter().filter(|e| matches!(e.kind, EntityKind::LwPolyline(_))).count(), 20);
+}

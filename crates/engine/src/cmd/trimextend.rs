@@ -233,12 +233,17 @@ fn picks_preview(
 /// Trim (or extend) each object at its pick points. A trim leaves the object in pieces, so later
 /// picks go to the piece within `tol` of the point (none: that part is already gone).
 fn run_picks(s: &mut Session, work: Vec<(Handle, Vec<Vec2>)>, extending: bool, edges: Edges, quick: bool, tol: f64) -> Result<usize> {
-    // A single pick per line only shrinks its bounds. Plan against the original
+    // Trimming a finite curve only shrinks its bounds. Plan against the original
     // spatial index, overlaying earlier cuts in order as in the rollover preview.
-    // Keep the general path for multiple picks, curves and extensions.
+    // Keep the general path for multiple picks and extensions.
     if !extending && !edges.implied && work.len() >= 16 {
         let d = s.doc()?;
-        if work.iter().all(|(h, pts)| pts.len() == 1 && d.entity(*h).is_some_and(|e| matches!(e.kind, EntityKind::Line(_)))) {
+        let supported = |h: &Handle| {
+            d.entity(*h)
+                .is_some_and(|e| matches!(e.kind, EntityKind::Line(_) | EntityKind::Arc(_) | EntityKind::Circle(_) | EntityKind::LwPolyline(_)))
+        };
+        if work.iter().all(|(h, pts)| pts.len() == 1 && supported(h)) {
+            let mut next = u64::MAX;
             let mut overlay = Overlay::new();
             let mut plan = Vec::new();
             for (h, pts) in &work {
@@ -249,11 +254,23 @@ fn run_picks(s: &mut Session, work: Vec<(Handle, Vec<Vec2>)>, extending: bool, e
                     Err(err) if quick && misses_edges(&err) => Vec::new(),
                     _ => break,
                 };
-                // A split needs real new handles for later edge queries.
-                if pieces.len() > 1 {
-                    break;
+                // As in preview, later objects use all surviving pieces. Only
+                // the first inherits the original handle and explicit edge membership.
+                let mut live = Vec::new();
+                for (index, kind) in pieces.iter().enumerate() {
+                    let id = if index == 0 {
+                        *h
+                    } else {
+                        while d.entity(Handle(next)).is_some() {
+                            next -= 1;
+                        }
+                        let id = Handle(next);
+                        next -= 1;
+                        id
+                    };
+                    live.push((id, kind.clone()));
                 }
-                overlay.insert(*h, pieces.iter().map(|k| (*h, k.clone())).collect());
+                overlay.insert(*h, live);
                 plan.push((*h, pieces));
             }
             if plan.len() == work.len() {

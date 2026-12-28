@@ -380,6 +380,10 @@ fn selection(app: &CadApp, ui: &mut egui::Ui, changes: &mut Map<String, Value>) 
         if left.checkbox(&mut shift_adds, crate::tl!("Hold Shift to add to the selection")).changed() {
             changes.insert("PICKADD".into(), json!(i32::from(!shift_adds)));
         }
+        let mut overlaps = st.selection_cycling && st.selection_cycling_display == 2;
+        if left.checkbox(&mut overlaps, crate::tl!("List overlapping objects on click")).changed() {
+            changes.insert("SELECTIONCYCLING".into(), json!(if overlaps { 2 } else { 0 }));
+        }
         let mut grouping = st.pickstyle & 1 != 0;
         let mut two_clicks = !st.pickdrag;
         if left

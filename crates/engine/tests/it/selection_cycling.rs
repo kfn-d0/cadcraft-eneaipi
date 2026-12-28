@@ -18,6 +18,21 @@ fn drawing() -> (Session, Vec<Handle>) {
 }
 
 #[test]
+fn exploded_segments_cycle_nearest_first() {
+    let mut s = Session::new();
+    s.execute("pline", &json!({"vertices":[[0,0],[10,0],[10,0.001],[0,0.001]]})).unwrap();
+    let h = s.doc().unwrap().model.last().unwrap().handle;
+    s.execute("explode", &json!({"handles":[h.hex()]})).unwrap();
+    s.execute("options", &json!({"SELECTIONCYCLING":2})).unwrap();
+    s.set_selection(Vec::new());
+    let hits = s.cycling_candidates(Vec2::new(5., 0.));
+    assert!(hits.len() >= 2);
+    assert!(matches!(&s.doc().unwrap().entity(hits[0]).unwrap().kind,cadcraft_doc::EntityKind::Line(l) if l.a.y==0. && l.b.y==0.));
+    s.pick_cycled(hits[0], false).unwrap();
+    assert_eq!(s.selection(), vec![hits[0]]);
+}
+
+#[test]
 fn pointer_prefers_closest_parallel_line_and_ties_keep_draw_order() {
     let mut s = Session::new();
     for y in [0., 0., 0.0001] {

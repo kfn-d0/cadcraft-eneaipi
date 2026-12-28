@@ -210,14 +210,17 @@ impl Interactive for HatchPickM {
             _ => Ok(Step::Continue),
         }
     }
-    fn preview(&self, s: &Session, _c: Vec2) -> Vec<EntityKind> {
-        let loops: Vec<HatchLoop> = self
+    fn preview(&self, s: &Session, cursor: Vec2) -> Vec<EntityKind> {
+        let mut loops: Vec<HatchLoop> = self
             .picks
             .iter()
             .flat_map(|p| match p {
                 Pick::Point(_, l) | Pick::Objects(_, l) => l.iter().cloned(),
             })
             .collect();
+        if self.mode == Some(PickMode::Points) {
+            super::hover_loops(s, cursor, &mut loops);
+        }
         if loops.is_empty() {
             return Vec::new();
         }

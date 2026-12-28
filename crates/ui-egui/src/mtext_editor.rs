@@ -19,7 +19,7 @@ use crate::theme::Tokens;
 const MIN_PX: f32 = 13.0;
 const MAX_PX: f32 = 36.0;
 /// Families the font list offers besides the one set in the text.
-const FAMILIES: [&str; 6] = ["Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Calibri"];
+pub(crate) const FAMILIES: [&str; 6] = ["Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Calibri"];
 /// The standard colours (ACI 1..=7) of the colour menu.
 const SWATCHES: [u16; 7] = [1, 2, 3, 4, 5, 6, 7];
 /// Ruler snap, in text heights.
@@ -147,7 +147,12 @@ fn paint_preview(ui: &mut egui::Ui, app: &CadApp, list: &cadcraft_render::Displa
         return;
     }
     let xf = crate::canvas::Xf { rect: area, center: b.center(), scale, twist: 0.0 };
-    let bg = Tokens::get().canvas;
+    let id = ui.scope_id().with("paper_preview");
+    let mut paper = ui.data_mut(|d| d.get_temp::<bool>(id)).unwrap_or_default();
+    if ui.checkbox(&mut paper, crate::tl!("White paper background")).changed() {
+        ui.data_mut(|d| d.insert_temp(id, paper));
+    }
+    let bg = if paper { Color32::WHITE } else { Tokens::get().canvas };
     ui.painter().rect_filled(rect, 2.0, bg);
     crate::canvas::draw_list(
         &ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())),
@@ -223,7 +228,7 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                 text_box(ui, &mut st, base_h, px, width, &t);
             });
             if !table {
-                egui::CollapsingHeader::new(crate::tl!("Drawing preview")).default_open(rect.height() > 650.0).show(ui, |ui| {
+                egui::CollapsingHeader::new(crate::tl!("Drawing preview")).default_open(rect.height() > 500.0).show(ui, |ui| {
                     drawing_preview(ui, app, &mt, st.fmt.to_contents());
                 });
             }
@@ -637,6 +642,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     }
     let fmt = st.fmt.clone();
     let default_color = t.text;
+    let faces = ui.fonts(|fonts| fonts.families());
     let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap;
@@ -648,17 +654,37 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
                 return;
             }
             let size = f.height.map_or(px, |h| (px * (h / base_h) as f32).clamp(6.0, 120.0));
-            let color = f.color.map_or(default_color, color32);
+            let family = f.font.as_deref().unwrap_or(&fmt.base_font);
+            let style = match (f.bold, f.italic) {
+                (true, true) => " bold italic",
+                (true, false) => " bold",
+                (false, true) => " italic",
+                _ => "",
+            };
+            let styled = egui::FontFamily::Name(format!("{family}{style}").into());
+            let regular = egui::FontFamily::Name(family.into());
+            let exact = faces.contains(&styled);
+            let face = if exact {
+                styled
+            } else if faces.contains(&regular) {
+                regular
+            } else {
+                egui::FontFamily::Proportional
+            };
+            let color = match f.color {
+                None | Some(MTextColor::Aci(7)) => default_color,
+                Some(c) => color32(c),
+            };
             job.append(
                 run,
                 0.0,
                 TextFormat {
-                    font_id: FontId::proportional(size),
+                    font_id: FontId::new(size, face),
                     color,
-                    italics: f.italic,
+                    italics: f.italic && !exact,
                     underline: if f.underline { Stroke::new(1.0, color) } else { Stroke::NONE },
                     // Emphasise without changing advances and line breaks.
-                    background: if f.bold { t.accent.gamma_multiply(0.18) } else { Color32::TRANSPARENT },
+                    background: if f.bold && !exact { t.accent.gamma_multiply(0.18) } else { Color32::TRANSPARENT },
                     ..TextFormat::default()
                 },
             );

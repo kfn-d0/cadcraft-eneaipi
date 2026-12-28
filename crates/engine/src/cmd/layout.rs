@@ -82,7 +82,7 @@ pub fn specs() -> Vec<CommandSpec> {
         CommandSpec::new("pagesetup", "Page Setup Manager...", run_pagesetup)
             .menu(&["File", "Page Setup Manager..."])
             .params(
-                "{layout?: current, device?: plotter name (PLOTTERMANAGER) | \"None\", paper?: the device's paper | \"A4\"|\"A3\"|\"Letter\"|\"ANSI B\"|…, width?, height? (mm), landscape?, paperUnits?: \"mm\"|\"inches\" (one paper-space unit on the layout), margins?: [l,b,r,t] mm, lineweights?, plotArea?, scale?, scaleToFit?, center?, plotStyleTable?: \"monochrome.ctb\"|\"grayscale.ctb\"|\"default.ctb\"|\"None\"|…, displayPlotStyles?: bool, plotTransparency?: bool}",
+                "{layout?: current, copyFrom?: source layout, device?: plotter name (PLOTTERMANAGER) | \"None\", paper?: the device's paper | \"A4\"|\"A3\"|\"Letter\"|\"ANSI B\"|…, width?, height? (mm), landscape?, paperUnits?: \"mm\"|\"inches\" (one paper-space unit on the layout), margins?: [l,b,r,t] mm, lineweights?, plotArea?, scale?, scaleToFit?, center?, plotStyleTable?: \"monochrome.ctb\"|\"grayscale.ctb\"|\"default.ctb\"|\"None\"|…, displayPlotStyles?: bool, plotTransparency?: bool}",
             ),
         CommandSpec::new("plot", "Print...", |s, p| run_plot(s, &super::plotters::plot_options(s, p, "plot")?, "plot"))
             .menu(&["File", "Print..."])
@@ -853,7 +853,7 @@ fn run_pagesetup(s: &mut Session, p: &Value) -> Result<Value> {
         "displayPlotStyles",
         "plotTransparency",
     ];
-    let changes = keys.iter().any(|k| p.get(k).is_some());
+    let changes = p.get("copyFrom").is_some() || keys.iter().any(|k| p.get(k).is_some());
     let name = match str_param(p, "layout") {
         Some(n) => Some(layout_name(cmd, s.doc()?, n)?),
         None => s.space().layout().map(str::to_string),
@@ -871,6 +871,14 @@ fn run_pagesetup(s: &mut Session, p: &Value) -> Result<Value> {
             "devices": super::plotters::device_names(),
         }));
     };
+    if let Some(source) = str_param(p, "copyFrom") {
+        let from = layout_name(cmd, s.doc()?, source)?;
+        let page = s.doc()?.layout(&from).ok_or_else(|| bad(cmd, "Unknown page setup."))?.page.clone();
+        let dest = s.doc_mut()?.layouts.iter_mut().find(|l| l.name == name).ok_or_else(|| bad(cmd, "Unknown layout."))?;
+        dest.page = page;
+        s.touch();
+        return Ok(json!({"layout":name,"copiedFrom":from}));
+    }
     let mut page = s.doc()?.layout(&name).map(|l| l.page.clone()).unwrap_or_default();
     // The standard size the layout had before this call, so that resubmitting it (the Plot
     // dialog's Apply to Layout always sends `paper`) keeps the layout's paper units.

@@ -33,6 +33,7 @@ pub const PROFILE_VARS: &[&str] = &[
     "OSNAPHATCH",
     "LWDISPLAY",
     "QPMODE",
+    "SELECTIONCYCLING",
     "SELECTIONEFFECT",
     "SELECTIONPREVIEW",
     "PREVIEWEFFECT",
@@ -164,6 +165,8 @@ pub fn reset(s: &mut Session) {
     st.dynprompt = d.dynprompt;
     st.dyndigrip = d.dyndigrip;
     st.dyndivis = d.dyndivis;
+    st.selection_cycling = d.selection_cycling;
+    st.selection_cycling_display = d.selection_cycling_display;
     st.selectioneffect = d.selectioneffect;
     st.selectionpreview = d.selectionpreview;
     st.previeweffect = d.previeweffect;

@@ -241,6 +241,49 @@ pub(crate) fn island_style(t: &str) -> Option<u8> {
     }
 }
 
+fn hover_loops(s: &Session, cursor: Vec2, loops: &mut Vec<HatchLoop>) {
+    // Bound tracing runs on every pointer move. In dense spaces keep the
+    // explicit-click preview to avoid blocking the event loop.
+    if cursor.is_finite()
+        && s.doc().is_ok_and(|d| d.space(&s.space()).is_some_and(|ents| ents.len() <= 256))
+        && let Ok(found) = loops_at(s, cursor)
+    {
+        for outline in found {
+            if !loops.contains(&outline) {
+                loops.push(outline);
+            }
+        }
+    }
+}
+
+/// Report the nearest unmatched outline ends as a diagnostic, never join them implicitly.
+fn gap_message(paths: &[Vec<Vec2>], at: Vec2, tol: f64) -> String {
+    let mut ends: Vec<_> = paths
+        .iter()
+        .filter_map(|pl| Some((*pl.first()?, *pl.last()?)))
+        .filter(|(a, b)| !a.near(*b, tol))
+        .flat_map(|(a, b)| [a, b])
+        .take(2049)
+        .collect();
+    if ends.len() <= 2048 {
+        let all = ends.clone();
+        ends.retain(|p| all.iter().filter(|q| p.near(**q, tol)).take(2).count() == 1);
+        if let Some(a) = ends.iter().min_by(|a, b| a.dist(at).total_cmp(&b.dist(at)))
+            && let Some(b) = ends.iter().filter(|b| !a.near(**b, tol)).min_by(|u, v| a.dist(**u).total_cmp(&a.dist(**v)))
+        {
+            return format!(
+                "Valid hatch boundary not found. Possible gap {:.5} from ({:.4}, {:.4}) to ({:.4}, {:.4}). Check endpoints or HPGAPTOL.",
+                a.dist(*b),
+                a.x,
+                a.y,
+                b.x,
+                b.y
+            );
+        }
+    }
+    "Valid hatch boundary not found. Pick inside a closed outline or check gaps with HPGAPTOL.".into()
+}
+
 /// Boundary loops (outer + islands) around an internal point.
 pub(crate) fn loops_at(s: &Session, p: Vec2) -> Result<Vec<HatchLoop>> {
     let d = s.doc()?;
@@ -250,8 +293,8 @@ pub(crate) fn loops_at(s: &Session, p: Vec2) -> Result<Vec<HatchLoop>> {
     let (polys, owners, pieces, ftol) = outlines(d, &space, None);
     // A line that ends on a flattened curve (an ellipse) can stop short of its chords.
     let polys = cadcraft_geom::region::snap_ends(&polys, ftol, tol);
-    let found = cadcraft_geom::region::boundary_at_gap(&polys, p, tol, gap_tolerance(d))
-        .ok_or_else(|| EngineError::Other("Valid hatch boundary not found.".into()))?;
+    let found =
+        cadcraft_geom::region::boundary_at_gap(&polys, p, tol, gap_tolerance(d)).ok_or_else(|| EngineError::Other(gap_message(&polys, p, tol)))?;
     let outer = found.outer;
     let ob = Bounds2::from_points(outer.iter().copied());
     let sources = handles_of(&owners, &found.outer_sources);
@@ -836,11 +879,15 @@ impl Interactive for HatchM {
             _ => Ok(Step::Continue),
         }
     }
-    fn preview(&self, _s: &Session, _c: Vec2) -> Vec<EntityKind> {
-        if self.loops.is_empty() {
+    fn preview(&self, s: &Session, cursor: Vec2) -> Vec<EntityKind> {
+        let mut loops: Vec<_> = self.loops.iter().flatten().cloned().collect();
+        if !self.selecting && self.asking.is_none() {
+            hover_loops(s, cursor, &mut loops);
+        }
+        if loops.is_empty() {
             return Vec::new();
         }
-        vec![self.settings.hatch(self.loops.iter().flatten().cloned().collect())]
+        vec![self.settings.hatch(loops)]
     }
 }
 

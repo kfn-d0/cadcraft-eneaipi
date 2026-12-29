@@ -1707,3 +1707,47 @@ menu	View	Exibir
 	Clear All	Limpar tudo
 	Object Snap Settings...	Configurações de snap a objetos...
 	Object Snap Modes	Modos de snap a objetos
+	Page setup of	Configuração de
+	This drawing has no layouts.	Este desenho não tem folhas.
+	PDF on the paper chosen below	PDF no papel selecionado abaixo
+	Paper units per drawing unit, or a ratio such as 1:50	Unidades do papel por unidade do desenho ou escala como 1:50
+	Drawing preview	Prévia do desenho
+	White paper background	Fundo de papel branco
+	Copy settings from	Copiar ajustes de
+	Duplicate sheet	Duplicar folha
+	Copy the layout with its viewports and page setup	Copiar a folha com suas janelas de visualização e configuração de página
+	Printable area	Área imprimível
+	Margins	Margens
+	Delete row	Excluir linha
+	Delete column	Excluir coluna
+	Confirm deletion	Confirmar exclusão
+	List overlapping objects on click	Listar objetos sobrepostos ao clicar
+	Solid selection and hover outlines	Contornos contínuos ao selecionar e apontar
+	Scale X	Escala X
+	Scale Y	Escala Y
+	Uniform scale	Escala uniforme
+	End	Extremidade
+	Stretch one end	Esticar extremidade
+	Signed offset along the grip in drawing units. Block constraints apply.	Use um deslocamento positivo ou negativo na direção da alça, em unidades do desenho. As restrições do bloco serão respeitadas.
+	Stretch this reference	Esticar esta referência
+	Move points at or beyond the cut in local block units. Other copies stay unchanged.	Move os pontos a partir do corte, em unidades locais do bloco. As demais cópias permanecem iguais.
+	Cut from base	Corte a partir da base
+	Shift-click to extend the range	Use Shift e clique para ampliar o intervalo
+	Cell range	Intervalo de células
+	Through	Até
+	Row	Linha
+	Rows	Linhas
+	Column	Coluna
+	Row height	Altura da linha
+	Column width	Largura da coluna
+	Merge cells	Mesclar células
+	Unmerge	Desmesclar
+	Clear cells	Limpar células
+	Confirm clear	Confirmar limpeza
+	Pick inside a closed area or select its outline. Press Enter to review the fill.	Clique dentro de uma área fechada ou selecione o contorno. Pressione Enter para revisar o preenchimento.
+	Edit the source outline to reshape a linked hatch. Turn off Associative to edit it independently.	Edite o contorno original da hachura vinculada. Desmarque Associativa para editá-la separadamente.
+	After applying, drag a vertex or the midpoint of a straight or curved edge to reshape the fill.	Depois de aplicar, arraste um vértice ou o ponto médio de uma borda reta ou curva para ajustar a hachura.
+	Pick internal point	Indique um ponto interno
+	Paper units	Unidades do papel
+	What one paper-space unit is on this layout	Unidade de medida do papel nesta folha
+	Plot objects with their transparency (PLOTTRANSPARENCYOVERRIDE can override it)	Imprimir a transparência dos objetos. PLOTTRANSPARENCYOVERRIDE pode substituir esta opção.

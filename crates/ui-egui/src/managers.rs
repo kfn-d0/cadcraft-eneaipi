@@ -566,14 +566,14 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
         .unwrap_or_default();
     let mut action = None;
     let choices = PageChoices::new(ctx, d);
-    egui::Window::new("Page Setup Manager").open(open).default_size(vec2(560.0, 300.0)).resizable(true).show(ctx, |ui| {
+    egui::Window::new(crate::tl!("Page Setup Manager")).open(open).default_size(vec2(680.0, 430.0)).resizable(true).show(ctx, |ui| {
         if layouts.is_empty() {
-            ui.label("This drawing has no layouts.");
+            ui.label(crate::tl!("This drawing has no layouts."));
             return;
         }
         ui.columns(2, |cols| {
             let [left, right] = cols else { return };
-            left.label(RichText::new("Layouts").strong());
+            left.label(RichText::new(crate::tl!("Layouts")).strong());
             egui::ScrollArea::vertical().id_salt("pagesetup_list").max_height(200.0).auto_shrink([false, true]).show(left, |ui| {
                 for (_, name, _) in &layouts {
                     if ui.selectable_label(*name == sel, name).clicked() {
@@ -582,7 +582,20 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
                 }
             });
             let Some((_, name, page)) = layouts.iter().find(|l| l.1 == sel) else { return };
-            right.label(RichText::new(format!("Page setup of {name}")).strong());
+            left.horizontal_wrapped(|ui| {
+                ui.menu_button(crate::tl!("Copy settings from"), |ui| {
+                    for (_, source, page) in &layouts {
+                        if source != name && ui.button(format!("{source} · {}", page.paper)).clicked() {
+                            action = Some(("pagesetup", json!({"layout":name,"copyFrom":source})));
+                            ui.close();
+                        }
+                    }
+                });
+                if ui.button(crate::tl!("Duplicate sheet")).on_hover_text(crate::tl!("Copy the layout with its viewports and page setup")).clicked() {
+                    action = Some(("layout.copy", json!({"from":name})));
+                }
+            });
+            right.label(RichText::new(format!("{} {name}", crate::tl!("Page setup of"))).strong());
             // Layout plotting always prints the whole sheet, so only that area is offered.
             let paper_mm = cadcraft_render::paper::page_unit_mm(d, page) == 1.0;
             let rows = PageRows { areas: &["layout"], scale: true, center: true, paper_mm: Some(paper_mm) };
@@ -593,6 +606,33 @@ fn page_setup(app: &mut CadApp, ctx: &egui::Context, open: &mut bool) -> Action 
             });
             let (w, h) = if page.landscape { (page.height_mm, page.width_mm) } else { (page.width_mm, page.height_mm) };
             right.label(RichText::new(format!("{w:.1} × {h:.1} mm")).color(t.text_dim));
+            let sheet = cadcraft_render::paper::Sheet::from_page(page, 1.0);
+            let p = sheet.printable;
+            let (space, _) = left.allocate_exact_size(vec2(left.available_width().max(64.0), 148.0), Sense::hover());
+            let fit = (f64::from(space.width() - 12.0) / sheet.size.x).min(f64::from(space.height() - 12.0) / sheet.size.y);
+            let frame = egui::Rect::from_center_size(space.center(), vec2((sheet.size.x * fit) as f32, (sheet.size.y * fit) as f32));
+            let screen = |pt: cadcraft_geom::Vec2| frame.left_bottom() + vec2((pt.x * fit) as f32, (-pt.y * fit) as f32);
+            let inner = egui::Rect::from_two_pos(screen(p.min), screen(p.max));
+            left.painter().rect_filled(frame, 0.0, t.canvas);
+            left.painter().rect_stroke(frame, 0.0, Stroke::new(1.0, t.canvas_ink), egui::StrokeKind::Inside);
+            left.painter().rect_stroke(inner, 0.0, Stroke::new(2.0, t.accent), egui::StrokeKind::Inside);
+            left.label(format!("{} · {:.1} × {:.1} mm", crate::tl!("Printable area"), p.width(), p.height()));
+            left.label(format!("{} (mm)", crate::tl!("Margins")));
+            let [l, b, r, top] = page.margins_mm;
+            let mut margins = page.margins_mm;
+            left.horizontal_wrapped(|ui| {
+                for ((edge, limit), value) in [("←", sheet.size.x - r), ("↓", sheet.size.y - top), ("→", sheet.size.x - l), ("↑", sheet.size.y - b)]
+                    .into_iter()
+                    .zip(&mut margins)
+                {
+                    let label = ui.label(edge);
+                    ui.add(egui::DragValue::new(value).speed(0.1).range(0.0..=(limit - 0.01).clamp(0.0, 1000.0)).clamp_existing_to_range(false))
+                        .labelled_by(label.id);
+                }
+            });
+            if margins != page.margins_mm {
+                action = Some(("pagesetup", json!({"layout":name,"margins":margins})));
+            }
         });
     });
     set_temp(ctx, "pagesetup_sel", sel);
@@ -681,9 +721,9 @@ fn page_rows(
     placement: Option<(&mut bool, &mut [f64; 2], bool)>,
 ) -> Option<(&'static str, Value)> {
     let mut change = None;
-    ui.label("Printer/plotter");
-    egui::ComboBox::from_id_salt(salt.with("device")).selected_text(device_label(page)).width(190.0).show_ui(ui, |ui| {
-        if ui.selectable_label(device_label(page) == "None", "None").on_hover_text("PDF on the paper chosen below").clicked()
+    ui.label(crate::tl!("Printer/plotter"));
+    egui::ComboBox::from_id_salt(salt.with("device")).selected_text(crate::i18n::t(device_label(page))).width(190.0).show_ui(ui, |ui| {
+        if ui.selectable_label(device_label(page) == "None", crate::tl!("None")).on_hover_text(crate::tl!("PDF on the paper chosen below")).clicked()
             && device_label(page) != "None"
         {
             change = Some(("device", json!("None")));
@@ -700,7 +740,7 @@ fn page_rows(
     ui.end_row();
     // The device's papers, else the standard sizes.
     let device = choices.devices.iter().find(|dv| dv.name.eq_ignore_ascii_case(&page.device));
-    ui.label("Paper size");
+    ui.label(crate::tl!("Paper size"));
     egui::ComboBox::from_id_salt(salt.with("paper")).selected_text(page.paper.as_str()).width(190.0).show_ui(ui, |ui| match device {
         Some(dev) => {
             for p in &dev.papers {
@@ -718,12 +758,12 @@ fn page_rows(
         }
     });
     ui.end_row();
-    ui.label("Orientation");
+    ui.label(crate::tl!("Orientation"));
     ui.horizontal(|ui| {
-        if ui.radio(!page.landscape, "Portrait").clicked() && page.landscape {
+        if ui.radio(!page.landscape, crate::tl!("Portrait")).clicked() && page.landscape {
             change = Some(("landscape", json!(false)));
         }
-        if ui.radio(page.landscape, "Landscape").clicked() && !page.landscape {
+        if ui.radio(page.landscape, crate::tl!("Landscape")).clicked() && !page.landscape {
             change = Some(("landscape", json!(true)));
         }
     });
@@ -745,11 +785,11 @@ fn page_rows(
         .on_hover_text(crate::tl!("What one paper-space unit is on this layout"));
         ui.end_row();
     }
-    ui.label("Plot area");
+    ui.label(crate::tl!("Plot area"));
     ui.add_enabled_ui(rows.areas.len() > 1, |ui| {
-        egui::ComboBox::from_id_salt(salt.with("area")).selected_text(area_label(&page.plot_area)).show_ui(ui, |ui| {
+        egui::ComboBox::from_id_salt(salt.with("area")).selected_text(crate::i18n::t(area_label(&page.plot_area))).show_ui(ui, |ui| {
             for a in rows.areas {
-                if ui.selectable_label(page.plot_area == *a, area_label(a)).clicked() && page.plot_area != *a {
+                if ui.selectable_label(page.plot_area == *a, crate::i18n::t(area_label(a))).clicked() && page.plot_area != *a {
                     change = Some(("plotArea", json!(a)));
                 }
             }
@@ -760,14 +800,14 @@ fn page_rows(
     let fit_allowed = page.plot_area != "layout";
     let mut fit = fit_allowed && page.scale_to_fit;
     ui.add_enabled_ui(fit_allowed, |ui| {
-        if ui.checkbox(&mut fit, "Fit to paper").changed() {
+        if ui.checkbox(&mut fit, crate::tl!("Fit to paper")).changed() {
             change = Some(("scaleToFit", json!(fit)));
         }
     });
     ui.end_row();
     if let Some((center, offset_mm, supported)) = placement {
-        ui.label("Plot offset");
-        ui.add_enabled_ui(supported, |ui| ui.checkbox(center, "Center the plot")).response.on_hover_text(if supported {
+        ui.label(crate::tl!("Plot offset"));
+        ui.add_enabled_ui(supported, |ui| ui.checkbox(center, crate::tl!("Center the plot"))).response.on_hover_text(if supported {
             "Center the plotted model bounds on the printable area"
         } else {
             "Model-space offset placement is not supported by SVG"
@@ -791,43 +831,43 @@ fn page_rows(
         }
     }
     if rows.scale {
-        let label = ui.label("Scale");
+        let label = ui.label(crate::tl!("Scale"));
         ui.add_enabled_ui(!(fit_allowed && page.scale_to_fit), |ui| {
             if let Some(v) = expr_field(ui, salt.with("scale"), &fmt_num(page.scale), Some(label.id)).and_then(|t| parse_ratio(&t)) {
                 change = Some(("scale", json!(v)));
             }
         })
         .response
-        .on_hover_text("Paper units per drawing unit, or a ratio such as 1:50");
+        .on_hover_text(crate::tl!("Paper units per drawing unit, or a ratio such as 1:50"));
         ui.end_row();
     }
     if rows.center {
         ui.label("");
         let mut center = page.center;
-        if ui.checkbox(&mut center, "Center the plot").changed() {
+        if ui.checkbox(&mut center, crate::tl!("Center the plot")).changed() {
             change = Some(("center", json!(center)));
         }
         ui.end_row();
     }
     ui.label("");
     let mut lw = page.lineweights;
-    if ui.checkbox(&mut lw, "Plot object lineweights").changed() {
+    if ui.checkbox(&mut lw, crate::tl!("Plot object lineweights")).changed() {
         change = Some(("lineweights", json!(lw)));
     }
     ui.end_row();
     ui.label("");
     let mut transparency = page.plot_transparency;
     if ui
-        .checkbox(&mut transparency, "Plot transparency")
-        .on_hover_text("Plot objects with their transparency (PLOTTRANSPARENCYOVERRIDE can override it)")
+        .checkbox(&mut transparency, crate::tl!("Plot transparency"))
+        .on_hover_text(crate::tl!("Plot objects with their transparency (PLOTTRANSPARENCYOVERRIDE can override it)"))
         .changed()
     {
         change = Some(("plotTransparency", json!(transparency)));
     }
     ui.end_row();
-    ui.label("Plot style table");
-    egui::ComboBox::from_id_salt(salt.with("styles")).selected_text(style_label(page)).width(190.0).show_ui(ui, |ui| {
-        if ui.selectable_label(style_label(page) == "None", "None").clicked() && style_label(page) != "None" {
+    ui.label(crate::tl!("Plot style table"));
+    egui::ComboBox::from_id_salt(salt.with("styles")).selected_text(crate::i18n::t(style_label(page))).width(190.0).show_ui(ui, |ui| {
+        if ui.selectable_label(style_label(page) == "None", crate::tl!("None")).clicked() && style_label(page) != "None" {
             change = Some(("plotStyleTable", json!("None")));
         }
         for name in &choices.styles {

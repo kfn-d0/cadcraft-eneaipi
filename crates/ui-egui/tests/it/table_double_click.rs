@@ -58,6 +58,36 @@ fn cell_text(h: &Harness<'_, CadApp>, row: usize, col: usize) -> String {
 }
 
 #[test]
+fn removing_a_row_from_the_cell_editor_is_undoable() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    double_click(&mut h, Vec2::new(6., -6.));
+    h.get_by_label("Delete row").click();
+    h.run_steps(4);
+    h.get_by_label("Confirm deletion").click();
+    h.run_steps(4);
+    assert_eq!(cell_text(&h, 0, 1), "b");
+    assert!(h.state().session.editing_mtext().is_none());
+    let d = h.state().session.doc().unwrap();
+    assert!(d.model.iter().any(|e| matches!(&e.kind,EntityKind::Table(t) if t.cells.len()==1)));
+    h.state_mut().session.execute("undo", &json!({})).unwrap();
+    assert_eq!(cell_text(&h, 1, 1), "d");
+}
+
+#[test]
+fn clearing_the_cell_and_confirming_keeps_it_empty() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = harness();
+    double_click(&mut h, Vec2::new(6.0, -6.0));
+    h.event(Event::Key { key: egui::Key::Backspace, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::NONE });
+    h.run_steps(2);
+    h.get_by_label("OK").click();
+    h.run_steps(3);
+    assert_eq!(cell_text(&h, 1, 1), "");
+    assert_eq!(cell_text(&h, 1, 0), "c");
+}
+
+#[test]
 fn double_click_on_a_table_cell_opens_its_in_place_editor() {
     let mut h = harness();
     double_click(&mut h, Vec2::new(6.0, -6.0));

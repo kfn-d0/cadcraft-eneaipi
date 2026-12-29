@@ -11,12 +11,20 @@ use cadcraft_geom::Arc;
 enum StretchArea {
     Box(cadcraft_geom::Bounds2),
     Polygon(Vec<Vec2>),
+    Beyond { vertical: bool, cut: f64 },
 }
 
 impl StretchArea {
     fn contains(&self, p: Vec2) -> bool {
         match self {
             StretchArea::Box(bx) => bx.contains(p),
+            StretchArea::Beyond { vertical, cut } => {
+                if *vertical {
+                    p.y >= *cut
+                } else {
+                    p.x >= *cut
+                }
+            }
             StretchArea::Polygon(poly) => cadcraft_geom::point_in_polygon(poly, p),
         }
     }
@@ -136,7 +144,124 @@ fn stretch_entity(e: &mut Entity, wins: &[StretchArea], d: Vec2) {
     }
 }
 
+/// Local one-sided stretch makes a private definition, leaving other references intact.
+fn stretch_dynamic(s: &mut Session, h: Handle, p: &Value) -> Result<Value> {
+    use cadcraft_doc::dynblock::{self, GripShape};
+    let d = s.doc()?;
+    if crate::cmd::curves::is_locked(s, h) || d.space_of(h) != Some(s.space()) {
+        return Err(bad("stretch", "Select an editable reference in this space."));
+    }
+    let distance =
+        p["distance"].as_f64().filter(|v| v.is_finite() && v.abs() <= 1e12).ok_or_else(|| bad("stretch", "Expected a finite distance."))?;
+    let grip = dynblock::grips(d, h)
+        .into_iter()
+        .find(|g| matches!(g.shape, GripShape::Linear) && Some(i64::from(g.node)) == p["node"].as_i64() && Some(g.part.name()) == p["part"].as_str())
+        .ok_or_else(|| bad("stretch", "Choose a visible linear grip."))?;
+    let to = grip.at + grip.dir * distance;
+    let mut next = d.clone();
+    dynblock::drag_grip(&mut next, h, grip.node, grip.part, to).map_err(|e| bad("stretch", e))?;
+    let props = dynblock::custom_properties(&next, h).map(|(_, v)| v);
+    *s.doc_mut()? = next;
+    Ok(json!({"properties":props,"parameter":grip.property}))
+}
+
+fn stretch_reference(s: &mut Session, p: &Value) -> Result<Value> {
+    let invalid = |m: &str| bad("stretch", m);
+    let h = p["blockHandle"].as_str().and_then(Handle::parse_hex).ok_or_else(|| invalid("Expected a block handle."))?;
+    if p.get("node").is_some() {
+        return stretch_dynamic(s, h, p);
+    }
+    let axis = match p["axis"].as_str() {
+        Some("X") => false,
+        Some("Y") => true,
+        _ => return Err(invalid("Choose X or Y.")),
+    };
+    let number = |key: &str| p[key].as_f64().filter(|x| x.is_finite() && x.abs() <= 1e12).ok_or_else(|| invalid("Enter a finite cut and distance."));
+    let distance = number("distance")?;
+    let d = s.doc()?;
+    if crate::cmd::curves::is_locked(s, h) || d.space_of(h) != Some(s.space()) {
+        return Err(invalid("Select an editable block in this space."));
+    }
+    let Some(EntityKind::Insert(i)) = d.entity(h).map(|e| &e.kind) else {
+        return Err(invalid("Select one block reference."));
+    };
+    let mut block = (**d.block(&i.block).ok_or_else(|| invalid("Missing definition."))?).clone();
+    if block.xref_path.is_some()
+        || block.array.is_some()
+        || block.anonymous
+        || i.clip.is_some()
+        || i.cols > 1
+        || i.rows > 1
+        || cadcraft_doc::dynblock::dynamic_block(d, &block.name).is_some()
+    {
+        return Err(invalid("Use a static, unclipped block. Dynamic blocks use their parameter grips."));
+    }
+    let cut = number("cut")? + if axis { block.base.y } else { block.base.x };
+    let area = StretchArea::Beyond { vertical: axis, cut };
+    let shift = if axis { Vec2::new(0., distance) } else { Vec2::new(distance, 0.) };
+    let mut entities = Vec::new();
+    let mut changed = 0;
+    for old in block.entities.iter() {
+        let mut copy = (**old).clone();
+        match &copy.kind {
+            EntityKind::Line(_)
+            | EntityKind::Circle(_)
+            | EntityKind::Arc(_)
+            | EntityKind::LwPolyline(_)
+            | EntityKind::Solid(_)
+            | EntityKind::Text(_)
+            | EntityKind::MText(_)
+            | EntityKind::Point(_)
+            | EntityKind::Spline(_)
+            | EntityKind::Ellipse(_)
+            | EntityKind::AttDef(_)
+            | EntityKind::Insert(_) => {}
+            _ => return Err(invalid("This block contains unsupported dependent geometry. Edit its definition instead.")),
+        }
+        stretch_entity(&mut copy, std::slice::from_ref(&area), shift);
+        changed += usize::from(copy.kind != old.kind);
+        entities.push(copy);
+    }
+    if changed == 0 {
+        return Err(invalid("No geometry beyond the cut. Check the local coordinates."));
+    }
+    let mut reference = i.clone();
+    let transform = i.transform(block.base.xy());
+    let inverse = transform.inverse().ok_or_else(|| invalid("The block scale is zero."))?;
+    let world = Mat3::translate(transform.apply(shift) - transform.apply(Vec2::ZERO));
+    for a in &mut reference.attribs {
+        if area.contains(inverse.apply(a.text.insert.xy())) {
+            let mut text = EntityKind::Text(a.text.clone());
+            text.transform(&world);
+            if let EntityKind::Text(t) = text {
+                a.text = t;
+            }
+            a.transform_multiline(&world);
+        }
+    }
+    let d = s.doc_mut()?;
+    let mut suffix = 1;
+    let mut name = format!("Stretch_{suffix}");
+    while d.block(&name).is_some() {
+        suffix += 1;
+        name = format!("Stretch_{suffix}");
+    }
+    block.name.clone_from(&name);
+    block.entities = Default::default();
+    for mut item in entities {
+        item.handle = d.new_handle();
+        block.entities.push(item);
+    }
+    reference.block.clone_from(&name);
+    d.blocks.insert(name.clone(), std::sync::Arc::new(block));
+    d.modify_entity(h, |e| e.kind = EntityKind::Insert(reference))?;
+    Ok(json!({"block":name,"stretched":changed}))
+}
+
 pub(super) fn run_stretch(s: &mut Session, p: &Value) -> Result<Value> {
+    if p.get("blockHandle").is_some() {
+        return stretch_reference(s, p);
+    }
     let d = delta_of("stretch", p)?;
     let space = s.space();
     let listed = |key: &str, least: usize| -> Result<Option<Vec<Vec2>>> {

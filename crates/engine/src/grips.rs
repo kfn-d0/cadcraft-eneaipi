@@ -28,6 +28,55 @@ pub enum GripMode {
     Mirror,
 }
 
+/// True for a polygon grip, false for the whole-hatch fallback, None for a collapsed edge.
+fn stretch_hatch_boundary(h: &mut cadcraft_doc::Hatch, mut offset: usize, delta: Vec2) -> Option<bool> {
+    for boundary in &mut h.loops {
+        let n = boundary.editable_vertices(h.associative);
+        if offset >= n * 2 {
+            offset -= n * 2;
+            continue;
+        }
+        let v = &mut boundary.vertices;
+        let a = offset / 2;
+        let b = (a + 1) % n;
+        let edge = offset % 2 == 1;
+        if edge && v.get(a)?.bulge != 0.0 {
+            let (start, end) = (v.get(a)?.p, v.get(b)?.p);
+            let (arc, _) = cadcraft_geom::bulge_to_arc(start, end, v.get(a)?.bulge)?;
+            let at = arc.mid_point() + delta;
+            if at.near(start, EPS) || at.near(end, EPS) {
+                return None;
+            }
+            let bulge = crate::cmd::curves::bulge_through(start, at, end);
+            if !bulge.is_finite() {
+                return None;
+            }
+            v.get_mut(a)?.bulge = bulge;
+            return Some(true);
+        }
+        let shift = if edge {
+            let ab = v.get(b)?.p - v.get(a)?.p;
+            let normal = Vec2::new(-ab.y, ab.x).normalized();
+            normal * delta.dot(normal)
+        } else {
+            delta
+        };
+        v.get_mut(a)?.p += shift;
+        if edge {
+            v.get_mut(b)?.p += shift;
+        }
+        if (0..n).any(|j| v.get(j).zip(v.get((j + 1) % n)).is_none_or(|(u, w)| !u.p.is_finite() || u.p.near(w.p, EPS))) {
+            return None;
+        }
+        if v.len() > n {
+            let first = v.first()?.p;
+            v.last_mut()?.p = first;
+        }
+        return Some(true);
+    }
+    Some(false)
+}
+
 fn set_xy(p: &mut Vec3, q: Vec2) {
     p.x = q.x;
     p.y = q.y;
@@ -107,7 +156,10 @@ pub fn stretch_grip(kind: &EntityKind, index: usize, to: Vec2) -> Option<EntityK
         EntityKind::Point(_) | EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::AttDef(_) | EntityKind::Image(_) | EntityKind::Table(_) => {
             return Some(translated(kind, delta));
         }
-        EntityKind::Hatch(_) if index > 0 => {
+        EntityKind::Hatch(h) if index > 0 => {
+            if stretch_hatch_boundary(h, index - 1, delta)? {
+                return Some(k);
+            }
             // Uniform scaling keeps curved boundaries and islands in proportion.
             let opposite = *grips.get(1 + (index + 1) % 4)?;
             let factor = to.dist(opposite) / from.dist(opposite);

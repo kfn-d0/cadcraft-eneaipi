@@ -19,7 +19,7 @@ use crate::theme::Tokens;
 const MIN_PX: f32 = 13.0;
 const MAX_PX: f32 = 36.0;
 /// Families the font list offers besides the one set in the text.
-const FAMILIES: [&str; 6] = ["Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Calibri"];
+pub(crate) const FAMILIES: [&str; 6] = ["Arial", "Times New Roman", "Courier New", "Verdana", "Georgia", "Calibri"];
 /// The standard colours (ACI 1..=7) of the colour menu.
 const SWATCHES: [u16; 7] = [1, 2, 3, 4, 5, 6, 7];
 /// Ruler snap, in text heights.
@@ -99,6 +99,70 @@ fn color32(c: MTextColor) -> Color32 {
     Color32::from_rgb(rgb.0, rgb.1, rgb.2)
 }
 
+/// Typeset the draft with the drawing's styles, inline formatting and true wrapping
+/// width. Fit only after layout so zoom and the editor's minimum size cannot reflow it.
+pub(crate) fn drawing_preview(ui: &mut egui::Ui, app: &CadApp, mt: &cadcraft_doc::MText, contents: String) {
+    if contents.is_empty() {
+        return;
+    }
+    let Ok(d) = app.session.doc() else { return };
+    let list = draft_list(app, d, mt, contents);
+    paint_preview(ui, app, &list);
+}
+
+fn draft_list(app: &CadApp, d: &cadcraft_doc::Drawing, mt: &cadcraft_doc::MText, contents: String) -> cadcraft_render::DisplayList {
+    use cadcraft_doc::{Entity, EntityKind, Handle};
+    let source = app.session.text_editor().and_then(|editor| Handle::parse_hex(&editor.key)).and_then(|h| d.entity(h));
+    let kind = match source.map(|e| &e.kind) {
+        Some(EntityKind::Text(t)) => {
+            let mut line = t.clone();
+            line.value = contents;
+            EntityKind::Text(line)
+        }
+        Some(EntityKind::AttDef(a)) => {
+            let mut line = a.text.clone();
+            line.value = contents;
+            EntityKind::Text(line)
+        }
+        _ => {
+            let mut draft = mt.clone();
+            draft.contents = contents;
+            EntityKind::MText(draft)
+        }
+    };
+    let entity = Entity { handle: Handle(0), common: source.map(|e| e.common.clone()).unwrap_or_default(), kind };
+    let opts = cadcraft_render::Options { tolerance: (mt.height / 64.0).max(1e-8), on_screen: true, ..Default::default() };
+    cadcraft_render::build_entities(d, [&entity], &opts)
+}
+
+fn paint_preview(ui: &mut egui::Ui, app: &CadApp, list: &cadcraft_render::DisplayList) {
+    let b = list.bounds;
+    if b.is_empty() {
+        return;
+    }
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width().max(24.0), 112.0), Sense::hover());
+    let area = rect.shrink(6.0);
+    let scale = (f64::from(area.width()) / b.width().max(1e-9)).min(f64::from(area.height()) / b.height().max(1e-9));
+    if !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
+    let xf = crate::canvas::Xf { rect: area, center: b.center(), scale, twist: 0.0 };
+    let id = ui.scope_id().with("paper_preview");
+    let mut paper = ui.data_mut(|d| d.get_temp::<bool>(id)).unwrap_or_default();
+    if ui.checkbox(&mut paper, crate::tl!("White paper background")).changed() {
+        ui.data_mut(|d| d.insert_temp(id, paper));
+    }
+    let bg = if paper { Color32::WHITE } else { Tokens::get().canvas };
+    ui.painter().rect_filled(rect, 2.0, bg);
+    crate::canvas::draw_list(
+        &ui.painter().with_clip_rect(rect.intersect(ui.clip_rect())),
+        &xf,
+        list,
+        cadcraft_color::Rgb(bg.r(), bg.g(), bg.b()),
+        app.session.settings.lwdisplay,
+    );
+}
+
 /// Show the editor while MTEXT, TEXTEDIT on an MTEXT, or TABLEDIT on a table cell, collects its
 /// text; clears its state when none is running.
 pub fn show(app: &mut CadApp, ctx: &egui::Context) {
@@ -116,8 +180,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
         // An existing MTEXT (TEXTEDIT) starts with its contents and their formats.
         let mut fmt = if mt.contents.is_empty() { Formatted::default() } else { Formatted::from_contents_with_height(&mt.contents, Some(mt.height)) };
         if let Some(f) = app.session.doc().ok().and_then(|d| d.text_style(&mt.style).map(|s| s.font.clone())) {
-            // A family name, not a font file (`txt.shx`, `arial.ttf`).
-            if !f.is_empty() && !f.contains('.') {
+            // Keep the SHX name visible when editing a drawing style.
+            if !f.is_empty() && (!f.contains('.') || f.to_ascii_lowercase().ends_with(".shx")) {
                 fmt.base_font = f;
             }
         }
@@ -137,6 +201,8 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let max_x = (rect.right() - width - 8.0).max(rect.left());
     let pos = pos2(at.x.clamp(rect.left(), max_x), at.y.clamp(rect.top() + st.top, (rect.bottom() - 120.0).max(rect.top() + st.top)));
 
+    let table = app.session.running.as_ref().is_some_and(|r| r.id == "tabledit");
+    let mut deletion = None;
     let mut done = Done::No;
     let top_start = pos.y - st.top;
     egui::Area::new(egui::Id::unique("mtext_editor_area")).order(egui::Order::Foreground).fixed_pos(pos2(pos.x, top_start)).show(ctx, |ui| {
@@ -144,9 +210,28 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             ui.set_width(width);
             let y0 = ui.cursor().top();
             toolbar(ui, &mut st, base_h);
+            if table {
+                ui.horizontal_wrapped(|ui| {
+                    for (label, action) in [(crate::tl!("Delete row"), "DeleteRow"), (crate::tl!("Delete column"), "DeleteColumn")] {
+                        ui.menu_button(label, |ui| {
+                            if ui.button(crate::tl!("Confirm deletion")).clicked() {
+                                deletion = Some(action);
+                                ui.close();
+                            }
+                        });
+                    }
+                });
+            }
             ruler(ui, &mut st, px, width, base_h);
             st.top = ui.cursor().top() - y0;
-            text_box(ui, &mut st, base_h, px, width, &t);
+            egui::ScrollArea::vertical().id_salt("paragraphs").max_height((rect.height() * 0.32).max(96.0)).show(ui, |ui| {
+                text_box(ui, &mut st, base_h, px, width, &t, app.session.doc().ok().and_then(|d| d.text_style(&mt.style)));
+            });
+            if !table {
+                egui::CollapsingHeader::new(crate::tl!("Drawing preview")).default_open(rect.height() > 500.0).show(ui, |ui| {
+                    drawing_preview(ui, app, &mt, st.fmt.to_contents());
+                });
+            }
             ui.horizontal(|ui| {
                 ui.add_space(4.0);
                 if ui.button(crate::tl!("OK")).clicked() {
@@ -165,10 +250,17 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     } else if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::Enter)) {
         done = Done::Ok;
     }
+    if let Some(action) = deletion.filter(|_| matches!(done, Done::No)) {
+        app.text_draft = None;
+        if let Err(e) = app.session.input(cadcraft_engine::Input::Keyword(action.into())) {
+            app.session.echo(e.to_string());
+        }
+        return;
+    }
     match done {
         Done::No => {
             let contents = st.fmt.to_contents();
-            let changed = !st.fmt.is_empty() && !Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
+            let changed = (table || !st.fmt.is_empty()) && !Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
             if changed {
                 let mut answers = vec![cadcraft_engine::Input::Text(contents)];
                 if app.session.running.as_ref().is_some_and(|r| r.id == "mtext") {
@@ -184,13 +276,11 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
             app.text_draft = None;
             ctx.data_mut(|d| d.remove::<State>(state_id()));
             // The editor holds the whole contents: one input, then Enter ends MTEXT's text entry.
-            // Emptied while editing an existing object (MTEXT, or a table cell, #3136): it keeps
-            // its text (Enter), as TEXTEDIT keeps it for an empty answer, and for one left
-            // unchanged (no undo step).
+            // TABLEDIT distinguishes an explicit empty value from Enter (keep the default).
             let in_place = app.session.running.as_ref().is_some_and(|r| r.id == "textedit" || r.id == "tabledit");
             let contents = st.fmt.to_contents();
             let unchanged = in_place && Formatted::leaves_unchanged(&mt.contents, Some(mt.height), &contents);
-            if !st.fmt.is_empty() && !unchanged {
+            if (table || !st.fmt.is_empty()) && !unchanged {
                 let _ = app.session.input(cadcraft_engine::Input::Text(contents));
             } else if in_place {
                 let _ = app.session.input(cadcraft_engine::Input::Enter);
@@ -542,8 +632,113 @@ fn ruler(ui: &mut egui::Ui, st: &mut State, px: f32, width: f32, base_h: f64) {
     bg.on_hover_text(crate::tl!("Click the ruler to add a tab stop, right-click to remove one"));
 }
 
+type EditorStroke = (char, Arc<cadcraft_fonts::Shaped>, Color32, f32);
+
+/// Invisible advances keep native selection, IME, wrapping and cursor handling.
+/// Draw each visible CAD glyph at the resulting editor position, including scroll.
+#[derive(Default)]
+pub(crate) struct StrokeLayer(Vec<Option<EditorStroke>>);
+
+impl StrokeLayer {
+    pub(crate) fn clear(&mut self) {
+        self.0.clear();
+    }
+    pub(crate) fn append(
+        &mut self,
+        ui: &egui::Ui,
+        job: &mut LayoutJob,
+        run: &str,
+        style: Option<&cadcraft_doc::TextStyle>,
+        family: &str,
+        format: TextFormat,
+    ) {
+        let name = style.map_or(family, |s| s.font.as_str());
+        let font = if name.is_empty() || name.eq_ignore_ascii_case(cadcraft_fonts::BUILTIN_FONT) || name.to_ascii_lowercase().ends_with(".shx") {
+            style.map_or_else(|| cadcraft_fonts::TextFont::resolve(name), |s| cadcraft_fonts::TextFont::resolve_style(name, &s.big_font, s.vertical))
+        } else {
+            self.0.extend(std::iter::repeat_n(None, run.chars().count()));
+            job.append(run, 0., format);
+            return;
+        };
+        let size = format.font_id.size;
+        let height = size * 0.78;
+        let cell = ui.fonts_mut(|f| f.glyph_width(&FontId::monospace(size), 'M')).max(1.);
+        let mut cache = std::collections::HashMap::new();
+        for c in run.chars() {
+            let mut buf = [0; 4];
+            let text = c.encode_utf8(&mut buf);
+            let shape = cache.entry(c).or_insert_with(|| {
+                Arc::new(cadcraft_fonts::shape_line(
+                    &font,
+                    text,
+                    f64::from(height),
+                    style.map_or(1., |s| s.width_factor),
+                    style.map_or(0., |s| s.oblique),
+                ))
+            });
+            if c.is_control() || !shape.glyphs.is_empty() || (shape.strokes.is_empty() && c != ' ') || !shape.width.is_finite() || shape.width <= 0. {
+                job.append(text, 0., format.clone());
+                self.0.push(None);
+                continue;
+            }
+            let mut spacer = format.clone();
+            spacer.color = Color32::TRANSPARENT;
+            // A standalone built-in glyph omits the gap after the last letter.
+            // Use the in-run advance for the caret and the following character.
+            let advance = if matches!(font, cadcraft_fonts::TextFont::Stroke) {
+                cadcraft_fonts::char_advance(c) * f64::from(height) * style.map_or(1., |s| s.width_factor)
+            } else {
+                shape.width
+            };
+            spacer.font_id = FontId::monospace((size * advance as f32 / cell).clamp(1., size * 3.));
+            spacer.line_height = Some(size * 1.35);
+            job.append(text, 0., spacer);
+            self.0.push(Some((c, shape.clone(), format.color, height)));
+        }
+    }
+    /// Egui recolours even transparent glyphs on selection. Collapse only
+    /// the spacer triangles, retaining the cursor positions and native text.
+    pub(crate) fn layout(&self, ui: &egui::Ui, job: LayoutJob) -> Arc<egui::Galley> {
+        let mut galley = ui.fonts_mut(|f| f.layout_job(job));
+        if self.0.iter().any(Option::is_some) {
+            for row in &mut Arc::make_mut(&mut galley).rows {
+                let visual = &mut Arc::make_mut(&mut row.row).visuals;
+                if let Some(vertices) = visual.mesh.vertices.get_mut(visual.glyph_vertex_range.clone()) {
+                    for vertex in vertices.iter_mut().filter(|v| v.color == Color32::TRANSPARENT) {
+                        vertex.pos = egui::Pos2::ZERO;
+                    }
+                }
+            }
+        }
+        galley
+    }
+    pub(crate) fn paint(&self, ui: &egui::Ui, out: &egui::text_edit::TextEditOutput) {
+        let painter = ui.painter().with_clip_rect(out.text_clip_rect.intersect(ui.clip_rect()));
+        let mut chars = self.0.iter();
+        for row in &out.galley.rows {
+            for glyph in &row.glyphs {
+                let Some(Some((ch, shape, color, height))) = chars.next() else { continue };
+                if *ch != glyph.chr {
+                    continue;
+                }
+                let origin = out.galley_pos + row.pos.to_vec2() + vec2(glyph.pos.x, (row.size.y + height) * 0.5);
+                if !painter.clip_rect().expand(*height * 2.).contains(origin) {
+                    continue;
+                }
+                for line in &shape.strokes {
+                    let points = line.iter().map(|p| origin + vec2(p.x as f32, -p.y as f32)).collect();
+                    painter.add(Shape::line(points, Stroke::new(1., *color)));
+                }
+            }
+            if row.ends_with_newline {
+                chars.next();
+            }
+        }
+    }
+}
+
 /// MTEXT editor area with the formatted preview; restores a pending caret position before laying text out with `base_h`, `px`, `width` and the theme tokens.
-fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32, t: &Tokens) {
+fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32, t: &Tokens, base_style: Option<&cadcraft_doc::TextStyle>) {
     let id = edit_id();
     if let Some(at) = st.caret.take() {
         let mut s = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
@@ -552,28 +747,54 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
     }
     let fmt = st.fmt.clone();
     let default_color = t.text;
-    let mut layouter = move |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
+    let faces = ui.fonts(|fonts| fonts.families());
+    let mut strokes = StrokeLayer::default();
+    let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, wrap: f32| -> Arc<egui::Galley> {
         let mut job = LayoutJob::default();
         job.wrap.max_width = wrap;
         let s = text.as_str();
         let mut run = String::new();
         let mut cur: Option<CharFmt> = None;
-        let flush = |job: &mut LayoutJob, run: &mut String, f: &CharFmt| {
+        strokes.clear();
+        let mut flush = |job: &mut LayoutJob, run: &mut String, f: &CharFmt| {
             if run.is_empty() {
                 return;
             }
             let size = f.height.map_or(px, |h| (px * (h / base_h) as f32).clamp(6.0, 120.0));
-            let color = f.color.map_or(default_color, color32);
-            job.append(
+            let family = f.font.as_deref().unwrap_or(&fmt.base_font);
+            let style = match (f.bold, f.italic) {
+                (true, true) => " bold italic",
+                (true, false) => " bold",
+                (false, true) => " italic",
+                _ => "",
+            };
+            let styled = egui::FontFamily::Name(format!("{family}{style}").into());
+            let regular = egui::FontFamily::Name(family.into());
+            let exact = faces.contains(&styled);
+            let face = if exact {
+                styled
+            } else if faces.contains(&regular) {
+                regular
+            } else {
+                egui::FontFamily::Proportional
+            };
+            let color = match f.color {
+                None | Some(MTextColor::Aci(7)) => default_color,
+                Some(c) => color32(c),
+            };
+            strokes.append(
+                ui,
+                job,
                 run,
-                0.0,
+                if f.font.is_none() { base_style } else { None },
+                family,
                 TextFormat {
-                    font_id: FontId::proportional(size),
+                    font_id: FontId::new(size, face),
                     color,
-                    italics: f.italic,
+                    italics: f.italic && !exact,
                     underline: if f.underline { Stroke::new(1.0, color) } else { Stroke::NONE },
-                    // The editor has one weight of each font: bold is shown wider.
-                    extra_letter_spacing: if f.bold { size * 0.06 } else { 0.0 },
+                    // Emphasise without changing advances and line breaks.
+                    background: if f.bold && !exact { t.accent.gamma_multiply(0.18) } else { Color32::TRANSPARENT },
                     ..TextFormat::default()
                 },
             );
@@ -592,7 +813,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         if let Some(p) = &cur {
             flush(&mut job, &mut run, p);
         }
-        ui.fonts_mut(|f| f.layout_job(job))
+        strokes.layout(ui, job)
     };
     let mut buf = st.fmt.text().to_string();
     let out = egui::TextEdit::multiline(&mut buf)
@@ -604,6 +825,7 @@ fn text_box(ui: &mut egui::Ui, st: &mut State, base_h: f64, px: f32, width: f32,
         .char_limit(cadcraft_engine::mtext_edit::MAX_CHARS)
         .layouter(&mut layouter)
         .show(ui);
+    strokes.paint(ui, &out);
     out.response.response.clone().accessible_name(crate::tl!("Text"));
     // On opening, and while the text is empty, the editor takes the focus; a field of the toolbar
     // the user clicked keeps it.
@@ -641,6 +863,26 @@ mod tests {
 
     use crate::Services;
 
+    #[test]
+    fn editor_shx_preserves_text_and_uses_the_compiled_character_width() {
+        let bytes = cadcraft_fonts::shx::compile("*0,4,editor\n6,2,0,0\n*65,7,UCA\n1,064,040,06C,2,020,0\n").unwrap();
+        cadcraft_fonts::shx::register("editor-probe.shx", &bytes).unwrap();
+        let mut h = Harness::builder().build_ui(|ui| {
+            let mut layer = StrokeLayer::default();
+            let mut job = LayoutJob::default();
+            let format = TextFormat { font_id: FontId::proportional(20.), color: Color32::WHITE, ..Default::default() };
+            layer.append(ui, &mut job, "AA", None, "editor-probe.shx", format);
+            assert_eq!(job.text, "AA");
+            let (_, shape, _, height) = layer.0[0].as_ref().unwrap();
+            assert!((shape.width - f64::from(*height)).abs() < 0.001);
+            assert_eq!(shape.strokes[0].len(), 4);
+            let galley = layer.layout(ui, job);
+            assert!(galley.rows[0].visuals.mesh.vertices.iter().all(|v| v.pos == egui::Pos2::ZERO));
+            assert!((galley.size().x - 2. * height).abs() < 2.);
+        });
+        h.run();
+    }
+
     /// Clicking Diameter inserts U+2300 into both the formatted text and `to_contents()`, selects it, and leaves no unnamed widget.
     #[test]
     fn diameter_insertion_keeps_real_text_and_renders_without_optional_fonts() {
@@ -657,7 +899,7 @@ mod tests {
         let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).with_context_setup(install_diameter_glyph).build_ui_state(
             |ui, state| {
                 toolbar(ui, state, 2.5);
-                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get());
+                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get(), None);
             },
             state,
         );
@@ -687,7 +929,7 @@ mod tests {
         let mut harness = Harness::builder().with_size(vec2(1100.0, 300.0)).build_ui_state(
             |ui, state| {
                 toolbar(ui, state, 2.5);
-                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get());
+                text_box(ui, state, 2.5, 20.0, 1000.0, &Tokens::get(), None);
             },
             state,
         );
@@ -831,6 +1073,22 @@ mod tests {
         assert!(app.session.editing_mtext().is_some_and(|m| m.contents.contains("second")), "TEXTEDIT is on the second MTEXT");
         frame(&mut app);
         assert_eq!(ctx.data_mut(|d| d.get_temp::<State>(state_id())).expect("editor open").fmt.text(), "second one");
+    }
+
+    #[test]
+    fn preview_wraps_at_the_drawing_width_before_fitting_the_editor() {
+        let mut app = CadApp::new(Session::new(), Services::default());
+        app.run("mtext", serde_json::json!({ "at":[0,20], "text":"Scope", "height":2.5, "width":20 })).unwrap();
+        let d = app.session.doc().unwrap();
+        let cadcraft_doc::EntityKind::MText(mt) = &d.model.last().unwrap().kind else { panic!() };
+        let mut wide = mt.clone();
+        wide.width = 250.0;
+        let words = "Escopo do projeto e informações sobre a instalação";
+        let narrow = draft_list(&app, d, mt, words.into());
+        let broad = draft_list(&app, d, &wide, words.into());
+        assert!(narrow.bounds.height() > broad.bounds.height());
+        assert!(narrow.bounds.width() < broad.bounds.width());
+        assert_eq!(mt.contents, "Scope");
     }
 
     #[test]

@@ -1188,6 +1188,9 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
             });
         });
     });
+    let mut extra = None;
+    let drawing_id = app.session.state().ok().map(|st| st.uid);
+    let uniform_scale = |i: &cadcraft_doc::Insert| (i.scale.x == i.scale.y && i.scale.x == i.scale.z).then_some(i.scale.x);
     let real = |v: f64| format!("{v:.4}");
     let realx = |v: f64| exact(real(v), v);
     // Rotations show as the drawing measures directions (ANGBASE, ANGDIR).
@@ -1203,7 +1206,11 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
     let desc = described::described(ui, app, &sel);
     let mut edit: Option<described::Edit> = None;
     let drawn = desc.as_ref().is_some_and(|desc| described::groups(ui, d, desc, ids, &mut edit, &mut bad));
-    if !drawn && sel.len() == 1 {
+    if sel.len() == 1
+        && let EntityKind::Table(table) = &e.kind
+    {
+        extra = ui.push_id(drawing_id, |ui| table_range_controls(ui, table, e.handle)).inner;
+    } else if !drawn && sel.len() == 1 {
         group(ui, "Geometry");
         match &e.kind {
             EntityKind::Line(l) => {
@@ -1305,7 +1312,14 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
                 prop_row(ui, "Position Y", |ui| read_only(ui, &len(i.insert.y)));
                 prop_row(ui, "Position Z", |ui| read_only(ui, &len(i.insert.z)));
                 num(ui, "Rotation", "rotation", real(angles.shown(i.rotation).to_degrees()), &mut set, &mut bad, ids);
-                num(ui, "Scale", "scale", real(i.scale.x), &mut set, &mut bad, ids);
+                num(ui, "Scale X", "scaleX", real(i.scale.x), &mut set, &mut bad, ids);
+                num(ui, "Scale Y", "scaleY", real(i.scale.y), &mut set, &mut bad, ids);
+                num(ui, "Uniform scale", "scale", uniform_scale(i).map(real).unwrap_or_default(), &mut set, &mut bad, ids);
+                if custom.is_some() {
+                    extra = ui.push_id((drawing_id, e.handle), |ui| dynamic_stretch_controls(ui, d, e.handle)).inner;
+                } else {
+                    extra = ui.push_id(drawing_id, |ui| local_stretch_controls(ui, e.handle)).inner;
+                }
                 if let Some((_, props)) = custom.filter(|(_, p)| !p.is_empty()) {
                     group(ui, "Custom");
                     for p in &props {
@@ -1574,11 +1588,33 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
                 }
                 let rotation = shared("insert.rotation", &|k| if let EntityKind::Insert(i) = k { Some(degx(i.rotation)) } else { None });
                 num(ui, "Rotation", "rotation", rotation, &mut set, &mut bad, ids);
-                let scale = shared("insert.scale", &|k| if let EntityKind::Insert(i) = k { Some(realx(i.scale.x)) } else { None });
-                num(ui, "Scale", "scale", scale, &mut set, &mut bad, ids);
+                let sx = shared("insert.scaleX", &|k| if let EntityKind::Insert(i) = k { Some(realx(i.scale.x)) } else { None });
+                let sy = shared("insert.scaleY", &|k| if let EntityKind::Insert(i) = k { Some(realx(i.scale.y)) } else { None });
+                num(ui, "Scale X", "scaleX", sx, &mut set, &mut bad, ids);
+                num(ui, "Scale Y", "scaleY", sy, &mut set, &mut bad, ids);
+                let scale = shared("insert.scale", &|k| match k {
+                    EntityKind::Insert(i) => uniform_scale(i).map(realx),
+                    _ => None,
+                });
+                num(ui, "Uniform scale", "scale", scale, &mut set, &mut bad, ids);
             }
             _ => {}
         }
+    }
+    apply_geometry_edits(app, extra, set, edit);
+    report_bad(app, bad);
+    report_stale_attribute(app, att_stale);
+    if let Some(p) = custom_set {
+        let _ = app.run("blocks.reference.set", p);
+    }
+    if let Some(p) = att_set {
+        let _ = app.run("attedit", p);
+    }
+}
+
+fn apply_geometry_edits(app: &mut CadApp, extra: Option<(&str, Value)>, set: Option<Value>, edit: Option<described::Edit>) {
+    if let Some((command, params)) = extra {
+        let _ = app.run(command, params);
     }
     if let Some(mut p) = set {
         // A rotation is typed as shown (from ANGBASE, in the ANGDIR sense); properties.set takes it
@@ -1597,14 +1633,163 @@ fn properties_content(app: &mut CadApp, ui: &mut egui::Ui) {
     {
         app.session.echo(crate::tf!("{property}: that value can't be used here.", property = crate::i18n::t(e.label)));
     }
-    report_bad(app, bad);
-    report_stale_attribute(app, att_stale);
-    if let Some(p) = custom_set {
-        let _ = app.run("blocks.reference.set", p);
+}
+
+fn dynamic_stretch_controls(ui: &mut egui::Ui, d: &cadcraft_doc::Drawing, h: cadcraft_doc::Handle) -> Option<(&'static str, Value)> {
+    use cadcraft_doc::dynblock::{self, GripPart, GripShape};
+    let grips = dynblock::grips(d, h);
+    let mut action = None;
+    for g in grips.iter().filter(|g| matches!(g.shape, GripShape::Linear)) {
+        let side = if matches!(g.part, GripPart::Base) { crate::tl!("Base") } else { crate::tl!("End") };
+        let id = ui.scope_id().with((g.node, g.part.name()));
+        ui.push_id(id, |ui| {
+            ui.collapsing(format!("{} · {} ({side})", crate::tl!("Stretch one end"), g.property), |ui| {
+                ui.label(crate::tl!("Signed offset along the grip in drawing units. Block constraints apply."));
+                let mut distance = ui.data_mut(|data| data.get_temp::<f64>(id)).unwrap_or(0.);
+                ui.horizontal(|ui| {
+                    let l = ui.label(crate::tl!("Distance"));
+                    ui.add(egui::DragValue::new(&mut distance).speed(0.1)).labelled_by(l.id);
+                });
+                ui.data_mut(|data| data.insert_temp(id, distance));
+                if ui.add_enabled(distance != 0., egui::Button::new(crate::tl!("Stretch this reference"))).clicked() {
+                    action = Some(("stretch", json!({"blockHandle":h.hex(),"node":g.node,"part":g.part.name(),"distance":distance})));
+                }
+            })
+        });
     }
-    if let Some(p) = att_set {
-        let _ = app.run("attedit", p);
+    action
+}
+
+fn local_stretch_controls(ui: &mut egui::Ui, h: cadcraft_doc::Handle) -> Option<(&'static str, Value)> {
+    let id = ui.scope_id().with(("local_stretch", h));
+    let mut state = ui.data_mut(|d| d.get_temp::<(bool, f64, f64)>(id)).unwrap_or((false, 0.0, 1.0));
+    let mut action = None;
+    ui.collapsing(crate::tl!("Stretch one end"), |ui| {
+        ui.label(crate::tl!("Move points at or beyond the cut in local block units. Other copies stay unchanged."));
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut state.0, false, "X");
+            ui.selectable_value(&mut state.0, true, "Y");
+        });
+        for (label, value) in [(crate::tl!("Cut from base"), &mut state.1), (crate::tl!("Distance"), &mut state.2)] {
+            ui.horizontal_wrapped(|ui| {
+                let caption = ui.label(label);
+                ui.add(egui::DragValue::new(value).speed(0.1)).labelled_by(caption.id);
+            });
+        }
+        if ui.button(crate::tl!("Stretch this reference")).clicked() {
+            action = Some(("stretch", json!({"blockHandle":h.hex(),"axis":if state.0 {"Y"} else {"X"},"cut":state.1,"distance":state.2})));
+        }
+    });
+    ui.data_mut(|d| d.insert_temp(id, state));
+    action
+}
+
+/// A bounded view onto the selected rows. Shift-click extends the anchor.
+/// Numeric fields below also reach cells outside the preview.
+fn range_grid(ui: &mut egui::Ui, t: &cadcraft_doc::Table, range: &mut [usize; 4]) {
+    let [a, b, y, x] = *range;
+    let top = a.saturating_sub(1).min(t.row_heights.len().saturating_sub(5));
+    let left = b.saturating_sub(1).min(t.col_widths.len().saturating_sub(4));
+    let width = ((ui.available_width() - 24.) / t.col_widths.len().clamp(1, 4) as f32).clamp(28., 90.);
+    ui.label(crate::tl!("Shift-click to extend the range"));
+    for (r, row) in t.cells.iter().enumerate().skip(top).take(5) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 2.;
+            for (c, cell) in row.iter().enumerate().skip(left).take(4) {
+                let (i, j) = (r + 1, c + 1);
+                let selected = (a.min(y)..=a.max(y)).contains(&i) && (b.min(x)..=b.max(x)).contains(&j);
+                let label = if cell.text.is_empty() { format!("{i},{j}") } else { cell.text.chars().take(22).collect() };
+                let item = egui::Button::new(label).selected(selected).truncate();
+                let resp = ui.add_sized([width, 21.], item).on_hover_text(format!("({i},{j}) {}", cell.text));
+                if resp.clicked() {
+                    *range = if ui.input(|i| i.modifiers.shift) { [a, b, i, j] } else { [i, j, i, j] };
+                }
+            }
+        });
     }
+}
+
+fn table_range_controls(ui: &mut egui::Ui, t: &cadcraft_doc::Table, h: cadcraft_doc::Handle) -> Option<(&'static str, Value)> {
+    let (nr, nc) = (t.row_heights.len(), t.col_widths.len());
+    if nr == 0 || nc == 0 {
+        return None;
+    }
+    let id = ui.scope_id().with(("cell_range", h));
+    let mut range = ui.data_mut(|d| d.get_temp::<[usize; 4]>(id)).unwrap_or([1; 4]);
+    ui.strong(crate::tl!("Cell range"));
+    range_grid(ui, t, &mut range);
+    for (label, pair) in [(crate::tl!("From"), 0), (crate::tl!("Through"), 2)] {
+        ui.horizontal_wrapped(|ui| {
+            ui.label(label);
+            for (index, max, caption) in [(pair, nr, crate::tl!("Row")), (pair + 1, nc, crate::tl!("Column"))] {
+                if let Some(v) = range.get_mut(index) {
+                    *v = (*v).clamp(1, max);
+                    let l = ui.label(caption);
+                    ui.add(egui::DragValue::new(v).range(1..=max)).labelled_by(l.id);
+                }
+            }
+        });
+    }
+    ui.data_mut(|d| d.insert_temp(id, range));
+    let [a, b, y, x] = range;
+    let (row, col) = (a.min(y) - 1, b.min(x) - 1);
+    let (rows, cols) = (a.abs_diff(y) + 1, b.abs_diff(x) + 1);
+    let mut params = json!({"handle":h.hex(),"row":row,"col":col,"rows":rows,"cols":cols});
+    let mut action = None;
+    ui.label(format!("{rows} × {cols}"));
+    for (key, label, size) in
+        [("rowHeight", crate::tl!("Row height"), *t.row_heights.get(row)?), ("colWidth", crate::tl!("Column width"), *t.col_widths.get(col)?)]
+    {
+        let field = id.with((range, key));
+        let mut v = ui.data_mut(|d| d.get_temp::<f64>(field)).unwrap_or(size);
+        let response = ui
+            .horizontal(|ui| {
+                let l = ui.label(label);
+                ui.add(egui::DragValue::new(&mut v).speed(0.1).range(0.00001..=1e9).max_decimals(5)).labelled_by(l.id)
+            })
+            .inner;
+        if response.changed() {
+            ui.data_mut(|d| d.insert_temp(field, v));
+        }
+        if response.drag_stopped() || response.lost_focus() || (response.changed() && !response.dragged() && !response.has_focus()) {
+            ui.data_mut(|d| d.remove::<f64>(field));
+            if v != size {
+                params[key] = json!(v);
+                action = Some("table.set");
+            }
+        }
+    }
+    ui.horizontal_wrapped(|ui| {
+        if ui.button(crate::tl!("Merge cells")).clicked() {
+            action = Some("table.merge");
+        }
+        if ui.button(crate::tl!("Unmerge")).clicked() {
+            action = Some("table.unmerge");
+        }
+        ui.menu_button(crate::tl!("Clear cells"), |ui| {
+            if ui.button(crate::tl!("Confirm clear")).clicked() {
+                params["clear"] = json!(true);
+                action = Some("table.set");
+                ui.close();
+            }
+        });
+    });
+    ui.horizontal_wrapped(|ui| {
+        for (label, enabled, command, n) in [
+            (crate::tl!("Delete Row"), rows == 1 && nr > 1, "table.deleterow", row + 1),
+            (crate::tl!("Delete Column"), cols == 1 && nc > 1, "table.deletecol", col + 1),
+        ] {
+            ui.add_enabled_ui(enabled, |ui| {
+                ui.menu_button(label, |ui| {
+                    if ui.button(format!("{label} {n}?")).clicked() {
+                        action = Some(command);
+                        ui.close();
+                    }
+                });
+            });
+        }
+    });
+    action.map(|cmd| (cmd, params))
 }
 
 #[cfg(test)]

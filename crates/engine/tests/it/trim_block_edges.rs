@@ -17,6 +17,15 @@ fn with_block() -> Session {
     s
 }
 
+#[test]
+fn local_scale_does_not_change_the_other_axis() {
+    let mut s = with_block();
+    let h = s.doc().unwrap().model.last().unwrap().handle;
+    s.execute("properties.set", &json!({"handles":[h.hex()], "scaleX":3})).unwrap();
+    let EntityKind::Insert(i) = &s.doc().unwrap().entity(h).unwrap().kind else { panic!() };
+    assert_eq!((i.scale.x, i.scale.y), (3., 2.));
+}
+
 fn lines(s: &Session) -> Vec<(f64, f64, f64, f64)> {
     s.doc().unwrap().model.iter().filter_map(|e| if let EntityKind::Line(l) = &e.kind { Some((l.a.x, l.a.y, l.b.x, l.b.y)) } else { None }).collect()
 }
@@ -45,4 +54,28 @@ fn extend_reaches_a_line_inside_a_block() {
     s.input(Input::Point(Vec2::new(1.8, 8.0))).unwrap();
     let l = lines(&s);
     assert!(l.iter().any(|&(ax, _, bx, _)| (ax.max(bx) - 5.0).abs() < 1e-9), "extended to the block's (scaled) line: {l:?}");
+}
+
+#[test]
+fn local_stretch_keeps_holes_round_and_other_copies_unchanged() {
+    let mut s = Session::new();
+    s.execute("line", &json!({"points":[[0,0],[10,0]]})).unwrap();
+    s.execute("circle", &json!({"center":[8,2],"radius":1})).unwrap();
+    let hs: Vec<_> = s.doc().unwrap().model.iter().map(|e| e.handle.hex()).collect();
+    s.execute("block", &json!({"name":"Rail","base":[0,0],"handles":hs,"keep":"delete"})).unwrap();
+    for x in [0, 20] {
+        s.execute("insert", &json!({"name":"Rail","at":[x,0],"rotation":30})).unwrap();
+    }
+    let h = s.doc().unwrap().model.last().unwrap().handle;
+    s.execute("stretch", &json!({"blockHandle":h.hex(),"axis":"X","cut":5,"distance":4})).unwrap();
+    let d = s.doc().unwrap();
+    let EntityKind::Insert(i) = &d.entity(h).unwrap().kind else { panic!() };
+    assert_ne!(i.block, "Rail");
+    for (name, offset) in [("Rail", 0.), (i.block.as_str(), 4.)] {
+        let items = &d.block(name).unwrap().entities;
+        assert!(items.iter().any(|e| matches!(&e.kind,EntityKind::Circle(c) if c.center.x==8.+offset && c.radius==1.)));
+        assert!(items.iter().any(|e| matches!(&e.kind,EntityKind::Line(l) if l.a.x==0. && l.b.x==10.+offset)));
+    }
+    s.execute("undo", &json!({})).unwrap();
+    assert!(matches!(&s.doc().unwrap().entity(h).unwrap().kind,EntityKind::Insert(i) if i.block=="Rail"));
 }

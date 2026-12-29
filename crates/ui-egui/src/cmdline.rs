@@ -663,7 +663,9 @@ pub fn show(app: &mut CadApp, ui: &mut egui::Ui, canvas: Rect) {
                 p.galley(pos2(x, bar.center().y - g.size().y / 2.0), g, t.text);
                 x += gw;
             }
-            if let Some(d) = pr.default.as_ref().filter(|_| !pr.raw) {
+            // The in-place editor already shows the default. Its raw MTEXT
+            // formatting and line breaks do not belong in the single-line bar.
+            if let Some(d) = pr.default.as_ref().filter(|_| !pr.raw && app.session.editing_mtext().is_none()) {
                 let g = p.layout_no_wrap(format!(" <{d}>"), font.clone(), t.text);
                 let gw = g.size().x;
                 p.galley(pos2(x, bar.center().y - g.size().y / 2.0), g, t.text);

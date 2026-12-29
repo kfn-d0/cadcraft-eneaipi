@@ -317,7 +317,7 @@ pub(crate) fn trim_kind(kind: &EntityKind, pick: Vec2, itself: bool, cut: &[Segm
 /// Each piece keeps what the object had beyond its outline ([`inherit`]). Dimensions attached to
 /// the object follow [`crate::assoc::follow_pieces`]. Its parametric constraints are removed: its
 /// new shape no longer meets them, and solving them again would move the objects they tie it to.
-pub(super) fn replace_with_pieces(s: &mut Session, h: Handle, pieces: Vec<EntityKind>) -> Result<Vec<Handle>> {
+pub(crate) fn replace_with_pieces(s: &mut Session, h: Handle, pieces: Vec<EntityKind>) -> Result<Vec<Handle>> {
     let d = s.doc_mut()?;
     if pieces.is_empty() {
         d.remove_entity(h);

@@ -50,6 +50,8 @@ const SET_KEYS: &[&str] = &[
     "altSuffix",
     // An insert's or hatch's scale; a dimension's overall scale is `dimScale` (or DIMSCALE).
     "scale",
+    "scaleX",
+    "scaleY",
 ];
 
 /// The dimension style variables of a call, checked once: canonical field names with their
@@ -709,6 +711,27 @@ fn insert(i: &mut Insert, c: &Call<'_>, used: &mut Used<'_>) {
         }
         i.scale = Vec3::new(x, x, x);
         used.insert("scale");
+    }
+    // Axis edits move attribute anchors in block coordinates, keeping labels readable.
+    let old = i.scale;
+    for (key, axis) in [("scaleX", &mut i.scale.x), ("scaleY", &mut i.scale.y)] {
+        if let Some(x) = c.num(key).filter(|x| *x != 0.0 && (x / *axis).is_finite()) {
+            *axis = x;
+            used.insert(key);
+        }
+    }
+    if i.scale != old {
+        let base = i.insert.xy();
+        let factor = |a: f64, b: f64| if a == b { 1.0 } else { a / b };
+        let (sx, sy) = (factor(i.scale.x, old.x), factor(i.scale.y, old.y));
+        for a in &mut i.attribs {
+            for pt in std::iter::once(&mut a.text.insert).chain(a.text.align_pt.as_mut()).chain(a.multiline.as_mut().map(|m| &mut m.mtext.insert)) {
+                let local = pt.xy().rotate_about(base, -i.rotation) - base;
+                let world = (base + cadcraft_geom::Vec2::new(local.x * sx, local.y * sy)).rotate_about(base, i.rotation);
+                pt.x = world.x;
+                pt.y = world.y;
+            }
+        }
     }
 }
 

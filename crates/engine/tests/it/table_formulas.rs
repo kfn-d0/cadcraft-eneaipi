@@ -193,3 +193,17 @@ fn hostile_formulas_never_panic() {
     }
     assert_eq!(text(&s, &h2, n - 1, 0), n.to_string());
 }
+
+#[test]
+fn resize_and_clear_a_rectangle_recalculates_and_undoes_together() {
+    let (mut s, h) = session();
+    set(&mut s, &h, 3, 0, "=Sum(A1:A3)");
+    let before = table(&s, &h);
+    s.execute("table.set", &json!({"handle":h,"row":1,"col":0,"rows":2,"cols":2,"rowHeight":4,"colWidth":12,"clear":true})).unwrap();
+    let after = table(&s, &h);
+    assert_eq!(after.row_heights, [1., 4., 4., 1.]);
+    assert_eq!(after.col_widths, [12., 12.]);
+    assert_eq!(text(&s, &h, 3, 0), "1");
+    s.execute("undo", &json!({})).unwrap();
+    assert_eq!(table(&s, &h), before);
+}

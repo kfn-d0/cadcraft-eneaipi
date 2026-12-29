@@ -331,8 +331,10 @@ fn face_z(c: &[Vec3; 4], p: Vec2) -> Option<f64> {
         if n.z.abs() < 1e-12 * (1.0 + n.len()) {
             return None;
         }
-        let inside = cadcraft_geom::point_in_polygon(&[a.xy(), b.xy(), d.xy()], p);
-        inside.then(|| a.z - (n.x * (p.x - a.x) + n.y * (p.y - a.y)) / n.z)
+        if !cadcraft_geom::point_in_polygon(&[a.xy(), b.xy(), d.xy()], p) {
+            return None;
+        }
+        Some(a.z - (n.x * (p.x - a.x) + n.y * (p.y - a.y)) / n.z)
     };
     tri(c[0], c[1], c[2]).or_else(|| if c[3] == c[2] { None } else { tri(c[0], c[2], c[3]) })
 }

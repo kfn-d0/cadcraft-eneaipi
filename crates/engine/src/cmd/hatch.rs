@@ -7,7 +7,7 @@ pub(super) use patfile::run_patterns;
 pub use patfile::{PatternChoice, pattern_choices};
 
 use cadcraft_color::Color;
-use cadcraft_doc::{Drawing, Entity, EntityKind, Gradient, Handle, Hatch, HatchLoop, Space, entity_bounds};
+use cadcraft_doc::{Drawing, Entity, EntityKind, Gradient, Handle, Hatch, HatchLoop, entity_bounds};
 use cadcraft_geom::{Bounds2, PolyVertex, Polyline, Vec2, point_in_polygon};
 use serde_json::{Value, json};
 
@@ -57,21 +57,13 @@ pub(super) fn outline_tol(ext: Bounds2) -> f64 {
 /// Tessellated outlines of every visible curve in the space (hatch boundary candidates), each
 /// with the handle of the object it came from and its exact piece ([`arcs::pieces_of`]), and
 /// the flattening tolerance.
-fn outlines(d: &Drawing, space: &Space, near: Option<Bounds2>) -> (Vec<Vec<Vec2>>, Vec<Handle>, Vec<Option<arcs::Piece>>, f64) {
-    let ext = d.extents(space);
+fn outlines(d: &Drawing, entities: &[&Entity], ext: Bounds2) -> (Vec<Vec<Vec2>>, Vec<Handle>, Vec<Option<arcs::Piece>>, f64) {
     let tol = outline_tol(ext);
-    let Some(store) = d.space(space) else { return (Vec::new(), Vec::new(), Vec::new(), tol) };
     let mut out = Vec::new();
     let mut owners = Vec::new();
     let mut pieces = Vec::new();
-    for e in store.iter() {
+    for &e in entities {
         if !d.is_visible(e) || matches!(e.kind, EntityKind::Hatch(_) | EntityKind::Text(_) | EntityKind::MText(_) | EntityKind::Dimension(_)) {
-            continue;
-        }
-        if let Some(n) = near
-            && !matches!(e.kind, EntityKind::XLine(_) | EntityKind::Ray(_))
-            && !entity_bounds(d, e, 0).intersects(&n)
-        {
             continue;
         }
         let polys = object_polys(d, e, tol, ext);
@@ -241,26 +233,98 @@ pub(crate) fn island_style(t: &str) -> Option<u8> {
     }
 }
 
+fn hover_loops(s: &Session, cursor: Vec2, loops: &mut Vec<HatchLoop>) {
+    if cursor.is_finite()
+        && let Some(found) = preview_at(s, cursor)
+    {
+        for outline in found {
+            if !loops.contains(&outline) {
+                loops.push(outline);
+            }
+        }
+    }
+}
+
+/// Grow a cursor-centred query until the entire boundary (including its islands)
+/// fits. Never present a partial boundary when a query exceeds the preview budget.
+fn preview_at(s: &Session, p: Vec2) -> Option<Vec<HatchLoop>> {
+    let d = s.doc().ok()?;
+    let space = s.space();
+    let Some(ix) = crate::spatial::index(d, &space) else { return loops_at(s, p).ok() };
+    let mut radius = (s.pixel_size() * 32.).max(1e-6);
+    for _ in 0..7 {
+        let region = Bounds2::new(p, p).expand(radius);
+        let ids = ix.query_at_most(&region, true, 1024)??;
+        let entities: Vec<_> = ids.into_iter().filter_map(|i| ix.entity(i).map(|e| e.as_ref())).collect();
+        if !entities.is_empty()
+            && let Ok(found) = trace_at(d, p, &entities, region, true)
+        {
+            return Some(found);
+        }
+        radius *= 4.;
+    }
+    None
+}
+
+/// Report the nearest unmatched outline ends as a diagnostic, never join them implicitly.
+fn gap_message(paths: &[Vec<Vec2>], at: Vec2, tol: f64) -> String {
+    let mut ends: Vec<_> = paths
+        .iter()
+        .filter_map(|pl| Some((*pl.first()?, *pl.last()?)))
+        .filter(|(a, b)| !a.near(*b, tol))
+        .flat_map(|(a, b)| [a, b])
+        .take(2049)
+        .collect();
+    if ends.len() <= 2048 {
+        let all = ends.clone();
+        ends.retain(|p| all.iter().filter(|q| p.near(**q, tol)).take(2).count() == 1);
+        if let Some(a) = ends.iter().min_by(|a, b| a.dist(at).total_cmp(&b.dist(at)))
+            && let Some(b) = ends.iter().filter(|b| !a.near(**b, tol)).min_by(|u, v| a.dist(**u).total_cmp(&a.dist(**v)))
+        {
+            return format!(
+                "Valid hatch boundary not found. Possible gap {:.5} from ({:.4}, {:.4}) to ({:.4}, {:.4}). Check endpoints or HPGAPTOL.",
+                a.dist(*b),
+                a.x,
+                a.y,
+                b.x,
+                b.y
+            );
+        }
+    }
+    "Valid hatch boundary not found. Pick inside a closed outline or check gaps with HPGAPTOL.".into()
+}
+
 /// Boundary loops (outer + islands) around an internal point.
 pub(crate) fn loops_at(s: &Session, p: Vec2) -> Result<Vec<HatchLoop>> {
     let d = s.doc()?;
     let space = s.space();
     let ext = d.extents(&space);
+    let entities: Vec<_> = d.space(&space).into_iter().flat_map(|store| store.iter().map(|e| e.as_ref())).collect();
+    trace_at(d, p, &entities, ext, false)
+}
+
+fn trace_at(d: &Drawing, p: Vec2, entities: &[&Entity], ext: Bounds2, preview: bool) -> Result<Vec<HatchLoop>> {
     let tol = ((ext.width() + ext.height()) * 1e-9).max(1e-9);
-    let (polys, owners, pieces, ftol) = outlines(d, &space, None);
+    let (polys, owners, pieces, ftol) = outlines(d, entities, ext);
+    if preview && polys.iter().map(Vec::len).sum::<usize>() > 8192 {
+        return Err(bad("hatch", "Preview too dense"));
+    }
     // A line that ends on a flattened curve (an ellipse) can stop short of its chords.
     let polys = cadcraft_geom::region::snap_ends(&polys, ftol, tol);
     let found = cadcraft_geom::region::boundary_at_gap(&polys, p, tol, gap_tolerance(d))
-        .ok_or_else(|| EngineError::Other("Valid hatch boundary not found.".into()))?;
+        .ok_or_else(|| if preview { bad("hatch", "No local loop") } else { EngineError::Other(gap_message(&polys, p, tol)) })?;
     let outer = found.outer;
     let ob = Bounds2::from_points(outer.iter().copied());
+    if preview && !ext.contains_box(&ob.expand(gap_tolerance(d).max(ftol))) {
+        return Err(bad("hatch", "Expand the preview window"));
+    }
     let sources = handles_of(&owners, &found.outer_sources);
     // The traced outline is flattened: circular runs become arcs again (#1167).
     let mut loops =
         vec![HatchLoop { vertices: arcs::with_arcs(&outer, &found.outer_edges, &pieces, ftol), outer: true, boundary_flags: None, sources }];
     // Islands: closed objects entirely inside the outer loop that don't contain the pick point.
-    if let Some(store) = d.space(&space) {
-        for e in store.iter() {
+    {
+        for &e in entities {
             if !d.is_visible(e) {
                 continue;
             }
@@ -836,11 +900,15 @@ impl Interactive for HatchM {
             _ => Ok(Step::Continue),
         }
     }
-    fn preview(&self, _s: &Session, _c: Vec2) -> Vec<EntityKind> {
-        if self.loops.is_empty() {
+    fn preview(&self, s: &Session, cursor: Vec2) -> Vec<EntityKind> {
+        let mut loops: Vec<_> = self.loops.iter().flatten().cloned().collect();
+        if !self.selecting && self.asking.is_none() {
+            hover_loops(s, cursor, &mut loops);
+        }
+        if loops.is_empty() {
             return Vec::new();
         }
-        vec![self.settings.hatch(self.loops.iter().flatten().cloned().collect())]
+        vec![self.settings.hatch(loops)]
     }
 }
 

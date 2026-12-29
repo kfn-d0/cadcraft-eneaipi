@@ -406,7 +406,31 @@ pub fn install_fonts(ctx: &egui::Context, language: &str) {
     {
         f.push("Hack".into());
     }
+    register_drafting_faces(&mut fonts);
     craft_ui::fonts::load(ctx, fonts);
+}
+
+/// Keep editor typefaces out of the interface fallback order. Only load
+/// installed menu families, never arbitrary paths from a drawing.
+fn register_drafting_faces(fonts: &mut egui::FontDefinitions) {
+    let fallback = fonts.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut budget = 32 * 1024 * 1024;
+    for name in crate::mtext_editor::FAMILIES {
+        for style in ["", " bold", " italic", " bold italic"] {
+            let key = format!("{name}{style}");
+            let Some(face) = cadcraft_fonts::ttf::find(&key) else { continue };
+            if face.bytes.len() > budget {
+                continue;
+            }
+            budget -= face.bytes.len();
+            let mut data = egui::FontData::from_owned((*face.bytes).clone());
+            data.index = face.index;
+            let mut stack = fallback.clone();
+            stack.insert(0, key.clone());
+            fonts.font_data.insert(key.clone(), std::sync::Arc::new(data));
+            fonts.families.insert(FontFamily::Name(key.into()), stack);
+        }
+    }
 }
 
 /// The system interface fonts [`install_fonts`] looks for, in order; it loads the first installed

@@ -83,7 +83,12 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
     let text_px = (height * scale) as f32;
     let text_px = if text_px.is_finite() { text_px.clamp(0.0, 10_000.0) } else { 0.0 };
     let px = text_px.clamp(MIN_PX, MAX_PX);
-    let font = FontId::proportional(px);
+    let face = app.session.doc().ok().and_then(|d| d.text_style(&mt.style)).map(|style| {
+        let name = style.font.trim_end_matches(".ttf");
+        let family = crate::mtext_editor::FAMILIES.iter().find(|f| f.eq_ignore_ascii_case(name)).copied().unwrap_or(name);
+        egui::FontFamily::Name(family.into())
+    });
+    let font = FontId::new(px, face.filter(|family| ctx.fonts(|fonts| fonts.families().contains(family))).unwrap_or(egui::FontFamily::Proportional));
     let typed_w = ctx.layer_painter(LayerId::background()).layout_no_wrap(st.text.clone(), font.clone(), Color32::WHITE).size().x;
     // The text as drawn on screen (one line of text): the box covers it, for every justification.
     let drawn = ed.extents.zip(app.canvas.xf).map(|(b, x)| {
@@ -132,13 +137,30 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                         s.clear_undoer();
                         s.store(ui.ctx(), edit_id());
                     }
+                    let style = app.session.doc().ok().and_then(|d| d.text_style(&mt.style));
+                    let mut strokes = crate::mtext_editor::StrokeLayer::default();
+                    let mut layout = |ui: &egui::Ui, text: &dyn egui::TextBuffer, _: f32| {
+                        let mut job = egui::text::LayoutJob { break_on_newline: false, ..Default::default() };
+                        strokes.clear();
+                        strokes.append(
+                            ui,
+                            &mut job,
+                            text.as_str(),
+                            style,
+                            "",
+                            egui::TextFormat { font_id: font.clone(), color: t.text, ..Default::default() },
+                        );
+                        strokes.layout(ui, job)
+                    };
                     let out = egui::TextEdit::singleline(&mut st.text)
                         .id(edit_id())
-                        .font(font)
+                        .font(font.clone())
+                        .layouter(&mut layout)
                         .text_color(t.text)
                         .frame(egui::Frame::NONE)
                         .desired_width(width)
                         .show(ui);
+                    strokes.paint(ui, &out);
                     // It opens with the whole text selected, as AutoCAD's does: typing replaces it.
                     if !st.focused {
                         out.response.request_focus();
@@ -149,6 +171,11 @@ pub fn show(app: &mut CadApp, ctx: &egui::Context) {
                     }
                     if out.response.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
                         done = Done::Ok;
+                    }
+                    if matches!(ed.kind, EditorKind::Line) {
+                        ui.collapsing(crate::tl!("Drawing preview"), |ui| {
+                            crate::mtext_editor::drawing_preview(ui, app, mt, st.text.clone());
+                        });
                     }
                     if let EditorKind::Dimension { measured } = &ed.kind {
                         ui.label(RichText::new(format!("<> = {measured}")).small().color(t.text_dim));

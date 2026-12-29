@@ -672,6 +672,36 @@ pub fn pick_in(d: &Drawing, space: &Space, frozen: &[String], p: Vec2, aperture:
     pick_with(d, space, &ix, frozen, p, aperture)
 }
 
+/// Prefer the nearest stroke for pointer interaction. Keep paint order for ties,
+/// scripted picks and objects with an interior (text boxes, fills and tables).
+pub fn pointer_pick(d: &Drawing, space: &Space, frozen: &[String], p: Vec2, aperture: f64) -> Option<Handle> {
+    let ix = spatial::index(d, space);
+    let top = pick_with(d, space, &ix, frozen, p, aperture)?;
+    let stroke = |e: &Entity| matches!(e.kind, EntityKind::Line(_) | EntityKind::LwPolyline(_) | EntityKind::Arc(_) | EntityKind::Circle(_));
+    let first = d.entity(top)?;
+    if !stroke(first) {
+        return Some(top);
+    }
+    let mut best = top;
+    let mut distance = entity_distance(d, first, p, aperture / 4.0);
+    if distance > 0.0 {
+        let query = Bounds2::new(p, p).expand(2.0 * aperture);
+        for (e, _) in candidates(d, space, &ix, &query, true, true)? {
+            if e.handle != top && stroke(e) && selectable(d, e, frozen) {
+                let delta = entity_distance(d, e, p, aperture / 4.0);
+                if delta < distance {
+                    best = e.handle;
+                    distance = delta;
+                    if delta == 0.0 {
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    Some(best)
+}
+
 /// Candidates [`pick_with`] takes from the tree and sorts; with more, it reads the index topmost
 /// first instead (see [`SpatialIndex::top_down`]).
 const PICK_SORTED_MAX: usize = 1024;

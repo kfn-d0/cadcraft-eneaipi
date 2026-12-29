@@ -80,3 +80,15 @@ fn switching_layout_finishes_the_command_in_its_original_space() {
         assert_eq!(*s.doc().unwrap().space(&source).unwrap(), original, "completed segments stay on {from}");
     }
 }
+
+#[test]
+fn a_sheet_can_reuse_another_sheets_page_setup_without_sharing_it() {
+    use serde_json::json;
+    let mut s = Session::new();
+    s.execute("pagesetup", &json!({"layout":"Layout1","paper":"A3","landscape":true,"margins":[4,5,6,7]})).unwrap();
+    s.execute("pagesetup", &json!({"layout":"Layout2","copyFrom":"Layout1"})).unwrap();
+    let get = |s: &Session, name: &str| s.doc().unwrap().layout(name).unwrap().page.clone();
+    assert_eq!(get(&s, "Layout1"), get(&s, "Layout2"));
+    s.execute("pagesetup", &json!({"layout":"Layout1","paper":"A4"})).unwrap();
+    assert_ne!(get(&s, "Layout1").paper, get(&s, "Layout2").paper);
+}

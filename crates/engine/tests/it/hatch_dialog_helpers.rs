@@ -177,6 +177,39 @@ fn solid_hatch_corner_resizes_about_the_opposite_corner() {
 }
 
 #[test]
+fn large_space_hover_discovers_the_whole_outline_and_inner_island() {
+    let mut s = Session::new();
+    rect(&mut s, [0., 0.], [100., 100.]);
+    rect(&mut s, [70., 70.], [80., 80.]);
+    for i in 0..300 {
+        s.execute("line", &json!({"points":[[1000,i],[1100,i]]})).unwrap();
+    }
+    s.start("hatchpick").unwrap();
+    s.input(Input::Keyword("Points".into())).unwrap();
+    let preview = s.preview(Vec2::new(5., 5.));
+    let EntityKind::Hatch(h) = &preview[0].kind else { panic!() };
+    assert_eq!(h.loops.len(), 2);
+    assert!(s.preview(Vec2::new(-10., -10.)).is_empty());
+}
+
+#[test]
+fn hover_previews_without_committing_and_an_open_outline_reports_ends() {
+    let mut s = Session::new();
+    rect(&mut s, [0., 0.], [10., 10.]);
+    let n = count(&s);
+    s.start("hatchpick").unwrap();
+    s.input(Input::Keyword("Points".into())).unwrap();
+    assert!(!s.preview(Vec2::new(4., 4.)).is_empty());
+    assert!(s.preview(Vec2::new(14., 14.)).is_empty());
+    s.cancel();
+    assert_eq!(count(&s), n);
+    let mut open = Session::new();
+    open.execute("pline", &json!({"vertices":[[0,0],[10,0],[10,10],[0,10],[0,0.25]]})).unwrap();
+    let error = open.execute("hatch", &json!({"points":[[5,5]]})).unwrap_err().to_string();
+    assert!(error.contains("Possible gap"), "{error}");
+}
+
+#[test]
 fn hatchpick_previews_the_dialog_fill_without_changing_defaults() {
     let mut s = Session::new();
     rect(&mut s, [0.0, 0.0], [10.0, 10.0]);
